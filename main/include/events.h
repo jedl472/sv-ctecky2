@@ -5,6 +5,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 #include "freertos/FreeRTOS.h"
 #include "esp_netif.h"
 
@@ -14,7 +15,8 @@
 typedef enum {
     EVT_BUTTON,
     EVT_NFC_TAG,
-    EVT_WIFI_IP_UPDATED,
+    EVT_WIFI_CONNECTED,     // STA connected and received an IPv4 address
+    EVT_WIFI_DISCONNECTED,  // STA disconnected from AP or failed to connect
 } app_event_type_t;
 
 typedef struct {
@@ -23,9 +25,12 @@ typedef struct {
         button_event_t btn;
         nfc_event_t    nfc;
         struct {
-            esp_netif_ip_info_t info;
-            bool connected;
-        } wifi;
+            esp_netif_ip_info_t ip_info;
+        } wifi_connected;
+        struct {
+            uint8_t reason;     // ESP-IDF wifi_err_reason_t (0 if manual/lost IP)
+            bool    will_retry; // true if wifi.c is automatically retrying
+        } wifi_disconnected;
     } data;
 } app_event_t;
 

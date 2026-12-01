@@ -34,42 +34,28 @@ void cb_soft_reboot(ui_state_t *ui) {
     esp_restart();
 }
 
-void cb_connect_wifi(uint8_t index) {
-    (void)index;
-//     wifi_config_t cfg = {0};
-//
-// strlcpy((char *)cfg.sta.ssid,
-//         wifi_networks[index].ssid,
-//         sizeof(cfg.sta.ssid));
-//
-// strlcpy((char *)cfg.sta.password,
-//         wifi_networks[index].psk,
-//         sizeof(cfg.sta.password));
-//
-// esp_err_t err = esp_wifi_disconnect();
-//
-// if (err != ESP_OK &&
-//     err != ESP_ERR_WIFI_NOT_STARTED &&
-//     err != ESP_ERR_WIFI_NOT_INIT)
-// {
-//     ESP_ERROR_CHECK(err);
-// }
-//
-// ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
-//
-// wifi_mode_t mode;
-// ESP_ERROR_CHECK(esp_wifi_get_mode(&mode));
-//
-// if (mode == WIFI_MODE_NULL) {
-//     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-// }
-//
-// ESP_ERROR_CHECK(esp_wifi_start());
-// ESP_ERROR_CHECK(esp_wifi_connect());
+void cb_connect_wifi(ui_state_t *ui, uint8_t index) {
+    if (wifi_networks == NULL || index >= wifi_network_count) {
+        ui_show_toast(ui, "Invalid WiFi", 2000);
+        return;
+    }
+
+    esp_err_t err = app_wifi_connect(wifi_networks[index].ssid, wifi_networks[index].psk);
+    if (err == ESP_OK) {
+        ui_show_toast(ui, "Connecting...", 3000);
+    } else {
+        ui_show_toast(ui, "WiFi error", 2000);
+    }
+}
+
+void cb_disconnect_wifi(ui_state_t *ui) {
+    esp_err_t err = app_wifi_disconnect();
+    if (err != ESP_OK) {
+        ui_show_toast(ui, "WiFi error", 2000);
+    }
 }
 
 static void handle_ui_cmd(ui_state_t *ui, ui_cmd_t cmd) {
-    (void)ui;
     switch (cmd.type) {
         case UI_CMD_NONE:
             break;
@@ -80,7 +66,10 @@ static void handle_ui_cmd(ui_state_t *ui, ui_cmd_t cmd) {
             cb_soft_reboot(ui);
             break;
         case UI_CMD_CONNECT_WIFI:
-            cb_connect_wifi(cmd.index);
+            cb_connect_wifi(ui, cmd.index);
+            break;
+        case UI_CMD_DISCONNECT_WIFI:
+            cb_disconnect_wifi(ui);
             break;
     }
 }
@@ -164,7 +153,11 @@ void app_main(void) {
 
     #ifdef CONFIG_SV_SYS_MODE_SERVER
         ESP_ERROR_CHECK(app_wifi_init());
-        vTaskDelay(pdMS_TO_TICKS(1000));
+
+        // Automatically connect to the first configured Wi-Fi network on boot (non-blocking)
+        if (wifi_network_count > 0 && wifi_networks != NULL) {
+            app_wifi_connect(wifi_networks[0].ssid, wifi_networks[0].psk);
+        }
 
         xTaskCreate(server_device_task, "server_device_task", 4096, NULL, 2, NULL);
 

@@ -7,7 +7,7 @@
 static void draw_boot(u8g2_t *u8g2) {
     u8g2_SetFont(u8g2, u8g2_font_5x8_tf);
     u8g2_DrawXBM(u8g2, 0, -4, 128, 64, xbm_strela_vlna_logo);
-    u8g2_DrawStr(u8g2, 0, 60, "boot");
+    u8g2_DrawStr(u8g2, 0, 60, "booting...");
 }
 
 static void draw_usb_mode(u8g2_t *u8g2) {
@@ -20,6 +20,16 @@ static void draw_idle(u8g2_t *u8g2, const ui_state_t *ui) {
     u8g2_SetFont(u8g2, u8g2_font_5x8_tf);
     int y_offset = ui->toast.active ? -4 : 0;
     u8g2_DrawXBM(u8g2, 0, y_offset, 128, 64, xbm_strela_vlna_logo);
+}
+
+static void draw_idle_no_wifi(u8g2_t *u8g2, const ui_state_t *ui) {
+    u8g2_SetFont(u8g2, u8g2_font_5x8_tf);
+    u8g2_DrawXBM(u8g2, 0, -5, 128, 64, xbm_strela_vlna_logo);
+
+    u8g2_DrawBox(u8g2, 0, 53, 128, 11);
+    u8g2_SetDrawColor(u8g2, 0);
+    u8g2_DrawStr(u8g2, 2, 62, "WIFI NEPRIPOJENA");
+    u8g2_SetDrawColor(u8g2, 1);
 }
 
 static void draw_request(u8g2_t *u8g2, const ui_state_t *ui) {
@@ -108,6 +118,7 @@ void ui_render(const ui_state_t *ui) {
     switch (ui->screen) {
         case SCREEN_BOOT:     draw_boot(u8g2);          break;
         case SCREEN_IDLE:     draw_idle(u8g2, ui);      break;
+        case SCREEN_IDLE_NO_WIFI: draw_idle_no_wifi(u8g2, ui);      break;
         case SCREEN_REQUEST:  draw_request(u8g2, ui);   break;
         case SCREEN_MENU:     draw_menu(u8g2, ui);      break;
         case SCREEN_SYS_INFO: draw_sys_info(u8g2, ui);  break;

@@ -18,6 +18,7 @@
 typedef enum {
     SCREEN_BOOT,
     SCREEN_IDLE,
+    SCREEN_IDLE_NO_WIFI,
     SCREEN_REQUEST,
     SCREEN_MENU,
     SCREEN_SYS_INFO,
@@ -35,6 +36,7 @@ typedef enum {
     UI_CMD_RETURN_LAST,
     UI_CMD_REBOOT,
     UI_CMD_CONNECT_WIFI,
+    UI_CMD_DISCONNECT_WIFI,
 } ui_cmd_type_t;
 
 typedef struct {

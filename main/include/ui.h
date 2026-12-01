@@ -1,52 +1,89 @@
-/* 
- * Zde se řeší všechno vykreslování a ui logika (menu).
+/*
+ * Stavový automat UI (obrazovky, menu stack, časované zprávy).
+ * Žádné přímé vykreslování na displej — to řeší čistě ui_draw.c.
  */
 
 #pragma once
 
-#include <esp_log.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
 #include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-#include "freertos/queue.h"
+#include "events.h"
 
-#include "esp_netif.h"
-
-#include "lcd.h"
-#include "xbm.h"
-#include "input.h"
-#include "wifi.h"
+#define UI_MENU_MAX_DEPTH    4
+#define UI_MENU_VISIBLE_ROWS 6
 
 typedef enum {
-  UI_IDLE,
-  UI_MSG,
-  UI_REQUEST,
-  UI_SYS_INFO_POPUP
+    SCREEN_BOOT,
+    SCREEN_IDLE,
+    SCREEN_REQUEST,
+    SCREEN_MENU,
+    SCREEN_SYS_INFO,
+    SCREEN_USB_MODE,
+} ui_screen_t;
+
+typedef enum {
+    MENU_MAIN,
+    MENU_SYSTEM,
+    MENU_WIFI,
+} ui_menu_id_t;
+
+typedef enum {
+    UI_CMD_NONE = 0,
+    UI_CMD_RETURN_LAST,
+    UI_CMD_REBOOT,
+    UI_CMD_CONNECT_WIFI,
+} ui_cmd_type_t;
+
+typedef struct {
+    ui_cmd_type_t type;
+    uint8_t       index;
+} ui_cmd_t;
+
+typedef struct {
+    ui_menu_id_t id;
+    uint8_t      cursor;
+    uint8_t      scroll;
+} ui_menu_frame_t;
+
+typedef struct {
+    bool    active;
+    char    text[32];
+    int64_t expires_us; // 0 = nezmizí automaticky
+} ui_toast_t;
+
+typedef struct {
+    ui_screen_t screen;
+    bool        dirty;
+
+    ui_toast_t  toast;
+
+    ui_menu_frame_t menu_stack[UI_MENU_MAX_DEPTH];
+    uint8_t         menu_depth;
+
+    struct {
+        char team_name[24];
+        char balance[16];
+        char task_type[16];
+        char action[16];
+    } request;
+
+    struct {
+        char ip_str[16];
+        char gw_str[16];
+        bool connected;
+    } sys_info;
 } ui_state_t;
 
-typedef struct {
-  ui_state_t state;
-  char msg[32];
-} ui_msg_t;
+void ui_init(ui_state_t *ui, ui_screen_t initial_screen);
+void ui_set_screen(ui_state_t *ui, ui_screen_t screen);
+void ui_show_toast(ui_state_t *ui, const char *msg, uint32_t timeout_ms);
 
-typedef struct {
-    size_t length;
-    char** names;
-    bool* breakAfterClick;
-    void **args;
-    void (**callbacks)(void*);
-} ui_menu_struct_t;
+ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev);
+void ui_check_timers(ui_state_t *ui);
+TickType_t ui_next_timeout_ticks(const ui_state_t *ui);
 
-//metoda pro volání ui_update_tasku
-extern QueueHandle_t uiQueue;
-
-void ui_setup(void);
-
-//blokující callback metoda pro spuštění menu (patří k ní ui_menu_struct_t)
-void ui_menu_invoke(void* ui_menu_struct);
-
-//blokující metoda co zobrazí popup s informacemi o systému
-void ui_invoke_sys_info_popup(void* args);
-
-//zobrazi popup zpravu na displeji
-void ui_invoke_msg(uint32_t timeout, char* msg);
+size_t ui_menu_item_count(ui_menu_id_t menu_id);
+const char *ui_menu_item_label(ui_menu_id_t menu_id, size_t index);

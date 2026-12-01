@@ -1,9 +1,7 @@
 #include "nfc.h"
+#include "events.h"
 
 static const char *TAG = "nfc";
-
-
-QueueHandle_t nfcEventQueue;
 
 pn532_io_t pn532_io;
 esp_err_t err;
@@ -25,7 +23,11 @@ void nfc_control_task(void *args) {
       ESP_LOG_BUFFER_HEX_LEVEL(TAG, nfc_event.uid, nfc_event.uid_len, ESP_LOG_INFO);
       
 
-      xQueueSend(nfcEventQueue, &nfc_event, 0);
+      app_event_t app_ev = {
+        .type = EVT_NFC_TAG,
+        .data.nfc = nfc_event,
+      };
+      events_post(&app_ev);
 
 
       err = pn532_in_list_passive_target(&pn532_io);
@@ -109,8 +111,6 @@ void nfc_setup(void) {
 
 
 
-
-  nfcEventQueue = xQueueCreate(10, sizeof(nfc_event_t));
 
   xTaskCreate(nfc_control_task, "nfc_control_task", 4096, NULL, 1, NULL);
 }

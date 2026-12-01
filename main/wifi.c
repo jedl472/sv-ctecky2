@@ -3,6 +3,7 @@
 // ----------------------------------------------------
 
 #include "wifi.h"
+#include "events.h"
 
 static const char* TAG = "wifi_handler";
 
@@ -104,11 +105,32 @@ static void ip_event_cb(void *arg, esp_event_base_t event_base, int32_t event_id
     case (IP_EVENT_STA_GOT_IP):
         ip_event_got_ip_t *event_ip = (ip_event_got_ip_t *)event_data;
         ESP_LOGI(TAG, "Got IP: " IPSTR, IP2STR(&event_ip->ip_info.ip));
+        ip_info = event_ip->ip_info;
         wifi_retry_count = 0;
         xEventGroupSetBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
+        {
+            app_event_t ev = {
+                .type = EVT_WIFI_IP_UPDATED,
+                .data.wifi = {
+                    .info = event_ip->ip_info,
+                    .connected = true,
+                },
+            };
+            events_post(&ev);
+        }
         break;
     case (IP_EVENT_STA_LOST_IP):
         ESP_LOGI(TAG, "Lost IP");
+        memset(&ip_info, 0, sizeof(ip_info));
+        {
+            app_event_t ev = {
+                .type = EVT_WIFI_IP_UPDATED,
+                .data.wifi = {
+                    .connected = false,
+                },
+            };
+            events_post(&ev);
+        }
         break;
     case (IP_EVENT_GOT_IP6):
         ip_event_got_ip6_t *event_ip6 = (ip_event_got_ip6_t *)event_data;

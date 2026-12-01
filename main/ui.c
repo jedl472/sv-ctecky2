@@ -1,192 +1,264 @@
 #include "ui.h"
 
-static const char *TAG = "ui";
+#include <stdio.h>
+#include <string.h>
+#include <esp_timer.h>
 
-QueueHandle_t uiQueue;
+#include "wifi.h"
 
+typedef enum {
+    MENU_ACT_SUBMENU,
+    MENU_ACT_SCREEN,
+    MENU_ACT_CMD,
+} menu_action_t;
 
-void ui_update_task(void *args) {
-  ui_msg_t ui_msg;
+typedef struct {
+    const char   *label;
+    menu_action_t action;
+    uint8_t       target;
+    bool          close_on_ok;
+} menu_item_t;
 
-  while(1) {
-    if(xQueueReceive(uiQueue, &ui_msg, portMAX_DELAY)) {
-      u8g2_ClearBuffer(&lcd);
+static const menu_item_t k_menu_main[] = {
+    { "Vratit posledni akci", MENU_ACT_CMD,     UI_CMD_RETURN_LAST, true  },
+    { "System",               MENU_ACT_SUBMENU, MENU_SYSTEM,        false },
+};
 
-      switch(ui_msg.state){
-        case UI_IDLE:
-          u8g2_SetFont(&lcd, u8g2_font_5x8_tf);
-          // u8g2_DrawStr(&lcd, 15,30,"tady nekde sv logo");
-          u8g2_DrawXBM(&lcd, 0, 0, 128, 64, xbm_strela_vlna_logo);
-          break;
+static const menu_item_t k_menu_system[] = {
+    { "System info",  MENU_ACT_SCREEN,  SCREEN_SYS_INFO, false },
+    { "Connect wifi", MENU_ACT_SUBMENU, MENU_WIFI,       false },
+    { "Reboot",       MENU_ACT_CMD,     UI_CMD_REBOOT,   true  },
+};
 
-        case UI_MSG:
-          u8g2_SetFont(&lcd, u8g2_font_5x8_tf);
-          u8g2_DrawXBM(&lcd, 0, -4, 128, 64, xbm_strela_vlna_logo);
+#define ARRAY_LEN(arr) (sizeof(arr) / sizeof((arr)[0]))
 
-          u8g2_DrawStr(&lcd, 0,60, ui_msg.msg);
-          break;
-
-        case UI_REQUEST:
-          u8g2_SetFont(&lcd, u8g2_font_6x10_tf);
-          u8g2_DrawFrame(&lcd, -1, 0, 130, 12);
-          u8g2_DrawStr(&lcd, 10, 10, "Nastavte parametry");
-
-          u8g2_SetFont(&lcd, u8g2_font_5x8_tf);
-          u8g2_DrawStr(&lcd, 0, 21, "Nazev tymu: ");
-          u8g2_DrawStr(&lcd, 64, 21, "<nazev tymu>");
-          u8g2_DrawStr(&lcd, 0, 30, "Stav uctu: ");
-          u8g2_DrawStr(&lcd, 64, 30, "<stav uctu>");
-          u8g2_DrawStr(&lcd, 0, 37, "-------------------------");
-          u8g2_DrawStr(&lcd, 5, 44, "Typ ulohy: ");
-          u8g2_DrawStr(&lcd, 64, 44, "<typ ulohy>");
-          u8g2_DrawStr(&lcd, 5, 54, "Typ akce:  ");
-
-          u8g2_SetDrawColor(&lcd, 0);
-          u8g2_DrawBox(&lcd, 64, 47, 64, 10);
-          u8g2_SetDrawColor(&lcd, 1);
-
-          u8g2_DrawStr(&lcd, 64, 54, "<akce>");
-
-
-          break;
-
-        case UI_SYS_INFO_POPUP:
-            // u8g2.drawXBM(64, 25, 80, 40, xbm_strela_vlna_logo_small);
-            char ip_str[16]; //format ip data into buffers
-            char gw_str[16];
-
-            snprintf(ip_str,
-                     sizeof(ip_str),
-                     IPSTR,
-                     IP2STR(&ip_info.ip));
-            snprintf(gw_str,
-                     sizeof(gw_str),
-                     IPSTR,
-                     IP2STR(&ip_info.gw));
-            
-            u8g2_SetFont(&lcd, u8g2_font_profont10_tf );
-
-            u8g2_SetDrawColor(&lcd, 0);
-            u8g2_DrawBox(&lcd, 0, 0, 128, 64);
-            u8g2_SetDrawColor(&lcd, 1);
-
-            u8g2_DrawStr(&lcd, 0, 10, "verze: ");
-            u8g2_DrawStr(&lcd, 35, 10, CONFIG_SV_SOFTWARE_VERSION);
-
-
-            u8g2_DrawStr(&lcd, 100, 10, "ID:");
-            u8g2_DrawStr(&lcd, 117, 10, CONFIG_SV_DEVICE_ID);
-
-            u8g2_DrawStr(&lcd, 0, 25, "IP:");
-            u8g2_DrawStr(&lcd, 0, 35, "GW:");
-            u8g2_DrawStr(&lcd, 0, 50, "server:");
-    
-            u8g2_DrawStr(&lcd, 20, 25, ip_str);
-            u8g2_DrawStr(&lcd, 20, 35, gw_str);
-            u8g2_DrawStr(&lcd, 0, 60, "<server>");
-
-            break;
-      }
-
-
-      u8g2_SendBuffer(&lcd);
+static void menu_push(ui_state_t *ui, ui_menu_id_t menu_id) {
+    if (ui->menu_depth >= UI_MENU_MAX_DEPTH) {
+        return;
     }
-  }
+    ui->menu_stack[ui->menu_depth] = (ui_menu_frame_t){
+        .id     = menu_id,
+        .cursor = 0,
+        .scroll = 0,
+    };
+    ui->menu_depth++;
+    ui->screen = SCREEN_MENU;
+    ui->dirty  = true;
 }
 
-void ui_setup(void) {
-  uiQueue = xQueueCreate(10, sizeof(ui_msg_t));
-
-  xTaskCreate(ui_update_task, "ui_update_task", 4096, NULL, 1, NULL);
-
-
-  ESP_LOGI(TAG, "ui setup finished");
-}
-
-void _ui_menu_draw(ui_menu_struct_t* ui_menu_struct, uint8_t cursorPos) {
-    u8g2_ClearBuffer(&lcd); 
-    u8g2_DrawXBM(&lcd, 64, 25, 80, 40, xbm_strela_vlna_logo_small);
-    u8g2_SetFont(&lcd, u8g2_font_5x8_tf);
-
-    for(int i = 0; i < ui_menu_struct->length; i++) {
-        u8g2_DrawStr(&lcd, 10, (10*i)+8, ui_menu_struct->names[i]);
+static void menu_pop(ui_state_t *ui) {
+    if (ui->menu_depth > 0) {
+        ui->menu_depth--;
     }
-    
-    u8g2_DrawStr(&lcd, 0, (10*cursorPos) + 8, ">");
-    u8g2_SendBuffer(&lcd);
+    if (ui->menu_depth == 0) {
+        ui->screen = SCREEN_IDLE;
+    }
+    ui->dirty = true;
 }
 
-void ui_menu_invoke(void* ui_menu_struct) {
-    ui_menu_struct_t *menu = ui_menu_struct;
+size_t ui_menu_item_count(ui_menu_id_t menu_id) {
+    switch (menu_id) {
+        case MENU_MAIN:   return ARRAY_LEN(k_menu_main);
+        case MENU_SYSTEM: return ARRAY_LEN(k_menu_system);
+        case MENU_WIFI:   return wifi_network_count;
+    }
+    return 0;
+}
 
-    button_event_t button_event;
-    size_t cursorPos = 0;    
-    bool menuActive = true;
-
-    _ui_menu_draw(menu, cursorPos); 
-    
-
-    while(menuActive) {
-        if(xQueueReceive(buttonEventQueue, &button_event, 50/portTICK_PERIOD_MS)) {
-            if(button_event.action == ACTION_BTN_PRESS) {
-                switch (button_event.id) {
-                    case BTN_ESC:
-                        menuActive = false;
-                        break;
-                    case BTN_DOWN:
-                        if(cursorPos < (menu->length - 1)) cursorPos++;
-                        break;
-                    case BTN_UP:
-                        if(cursorPos > 0) cursorPos--;
-                        break;
-                    case BTN_ENT:
-                        menu->callbacks[cursorPos](menu->args[cursorPos]);
-                        if(menu->breakAfterClick[cursorPos]) menuActive = false;
-                        break;
-                    default:
-                        break;
-                }
+const char *ui_menu_item_label(ui_menu_id_t menu_id, size_t index) {
+    switch (menu_id) {
+        case MENU_MAIN:
+            return (index < ARRAY_LEN(k_menu_main)) ? k_menu_main[index].label : "";
+        case MENU_SYSTEM:
+            return (index < ARRAY_LEN(k_menu_system)) ? k_menu_system[index].label : "";
+        case MENU_WIFI:
+            if (wifi_networks != NULL && index < wifi_network_count && wifi_networks[index].ssid != NULL) {
+                return wifi_networks[index].ssid;
             }
+            return "";
+    }
+    return "";
+}
 
-            if(menuActive) _ui_menu_draw((ui_menu_struct_t*)ui_menu_struct, cursorPos);
-            // printf("cursorPos: %d\n", cursorPos);
-        }
+void ui_init(ui_state_t *ui, ui_screen_t initial_screen) {
+    memset(ui, 0, sizeof(*ui));
+    ui->screen = initial_screen;
+    ui->dirty  = true;
+
+    snprintf(ui->request.team_name, sizeof(ui->request.team_name), "<nazev tymu>");
+    snprintf(ui->request.balance,   sizeof(ui->request.balance),   "<stav uctu>");
+    snprintf(ui->request.task_type, sizeof(ui->request.task_type), "<typ ulohy>");
+    snprintf(ui->request.action,    sizeof(ui->request.action),    "<akce>");
+
+    snprintf(ui->sys_info.ip_str, sizeof(ui->sys_info.ip_str), "0.0.0.0");
+    snprintf(ui->sys_info.gw_str, sizeof(ui->sys_info.gw_str), "0.0.0.0");
+}
+
+void ui_set_screen(ui_state_t *ui, ui_screen_t screen) {
+    if (ui->screen != screen) {
+        ui->screen = screen;
+        ui->dirty  = true;
     }
 }
 
+void ui_show_toast(ui_state_t *ui, const char *msg, uint32_t timeout_ms) {
+    snprintf(ui->toast.text, sizeof(ui->toast.text), "%s", (msg != NULL) ? msg : "");
+    ui->toast.active     = true;
+    ui->toast.expires_us = (timeout_ms == 0) ? 0 : (esp_timer_get_time() + (int64_t)timeout_ms * 1000LL);
+    ui->dirty            = true;
+}
 
-void ui_invoke_sys_info_popup(void *args) {
-    ui_msg_t ui_msg;
-    button_event_t button_event;
-    
-    ui_msg.state = UI_SYS_INFO_POPUP;
-    xQueueSend(uiQueue, &ui_msg, portMAX_DELAY);
+static ui_cmd_t handle_menu_button(ui_state_t *ui, button_id_t btn) {
+    ui_cmd_t cmd = { .type = UI_CMD_NONE, .index = 0 };
 
-    while(true) {
-        if(xQueueReceive(buttonEventQueue, &button_event, 50/portTICK_PERIOD_MS)) {
-            if(button_event.action == ACTION_BTN_PRESS && button_event.id == BTN_ESC) {
+    if (ui->menu_depth == 0) {
+        ui->screen = SCREEN_IDLE;
+        ui->dirty  = true;
+        return cmd;
+    }
+
+    ui_menu_frame_t *frame = &ui->menu_stack[ui->menu_depth - 1];
+    size_t count = ui_menu_item_count(frame->id);
+
+    switch (btn) {
+        case BTN_ESC:
+            menu_pop(ui);
+            break;
+
+        case BTN_UP:
+            if (frame->cursor > 0) {
+                frame->cursor--;
+                if (frame->cursor < frame->scroll) {
+                    frame->scroll = frame->cursor;
+                }
+                ui->dirty = true;
+            }
+            break;
+
+        case BTN_DOWN:
+            if (count > 0 && (size_t)frame->cursor + 1 < count) {
+                frame->cursor++;
+                if (frame->cursor >= frame->scroll + UI_MENU_VISIBLE_ROWS) {
+                    frame->scroll = frame->cursor - UI_MENU_VISIBLE_ROWS + 1;
+                }
+                ui->dirty = true;
+            }
+            break;
+
+        case BTN_ENT:
+            if (count == 0 || frame->cursor >= count) {
                 break;
             }
+
+            if (frame->id == MENU_WIFI) {
+                cmd.type  = UI_CMD_CONNECT_WIFI;
+                cmd.index = frame->cursor;
+                break;
+            }
+
+            const menu_item_t *items = (frame->id == MENU_MAIN) ? k_menu_main : k_menu_system;
+            const menu_item_t *item  = &items[frame->cursor];
+
+            switch (item->action) {
+                case MENU_ACT_SUBMENU:
+                    menu_push(ui, (ui_menu_id_t)item->target);
+                    break;
+                case MENU_ACT_SCREEN:
+                    ui_set_screen(ui, (ui_screen_t)item->target);
+                    break;
+                case MENU_ACT_CMD:
+                    cmd.type = (ui_cmd_type_t)item->target;
+                    if (item->close_on_ok) {
+                        ui->menu_depth = 0;
+                        ui->screen     = SCREEN_IDLE;
+                        ui->dirty      = true;
+                    }
+                    break;
+            }
+            break;
+
+        default:
+            break;
+    }
+
+    return cmd;
+}
+
+ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
+    ui_cmd_t cmd = { .type = UI_CMD_NONE, .index = 0 };
+
+    switch (ev->type) {
+        case EVT_WIFI_IP_UPDATED:
+            ui->sys_info.connected = ev->data.wifi.connected;
+            snprintf(ui->sys_info.ip_str, sizeof(ui->sys_info.ip_str), IPSTR, IP2STR(&ev->data.wifi.info.ip));
+            snprintf(ui->sys_info.gw_str, sizeof(ui->sys_info.gw_str), IPSTR, IP2STR(&ev->data.wifi.info.gw));
+            if (ui->screen == SCREEN_SYS_INFO) {
+                ui->dirty = true;
+            }
+            break;
+
+        case EVT_NFC_TAG:
+            if (ui->screen == SCREEN_IDLE) {
+                ui_set_screen(ui, SCREEN_REQUEST);
+            }
+            break;
+
+        case EVT_BUTTON:
+            if (ev->data.btn.action != ACTION_BTN_PRESS) {
+                break;
+            }
+
+            switch (ui->screen) {
+                case SCREEN_IDLE:
+                    if (ev->data.btn.id == BTN_ENT) {
+                        menu_push(ui, MENU_MAIN);
+                    }
+                    break;
+
+                case SCREEN_MENU:
+                    cmd = handle_menu_button(ui, ev->data.btn.id);
+                    break;
+
+                case SCREEN_SYS_INFO:
+                    if (ev->data.btn.id == BTN_ESC) {
+                        ui_set_screen(ui, (ui->menu_depth > 0) ? SCREEN_MENU : SCREEN_IDLE);
+                    }
+                    break;
+
+                case SCREEN_REQUEST:
+                    if (ev->data.btn.id == BTN_ESC) {
+                        ui_set_screen(ui, SCREEN_IDLE);
+                    }
+                    break;
+
+                default:
+                    break;
+            }
+            break;
+    }
+
+    return cmd;
+}
+
+void ui_check_timers(ui_state_t *ui) {
+    if (ui->toast.active && ui->toast.expires_us != 0) {
+        if (esp_timer_get_time() >= ui->toast.expires_us) {
+            ui->toast.active = false;
+            ui->dirty        = true;
         }
     }
 }
 
-void ui_invoke_msg(uint32_t timeout, char* msg) {
-    ui_msg_t ui_msg = {
-        .state = UI_MSG,
-        .msg = "\0"
-    };
-
-    
-    strcpy(ui_msg.msg, msg);
-
-    xQueueSend(uiQueue, &ui_msg, portMAX_DELAY);
-
-    if(timeout != 0) {
-        vTaskDelay(timeout/portTICK_PERIOD_MS);
-
-        ui_msg.state = UI_IDLE;
-        xQueueSend(uiQueue, &ui_msg, portMAX_DELAY);
+TickType_t ui_next_timeout_ticks(const ui_state_t *ui) {
+    if (!ui->toast.active || ui->toast.expires_us == 0) {
+        return portMAX_DELAY;
     }
 
+    int64_t remaining_us = ui->toast.expires_us - esp_timer_get_time();
+    if (remaining_us <= 0) {
+        return 0;
+    }
+
+    TickType_t ticks = pdMS_TO_TICKS((uint32_t)((remaining_us + 999) / 1000));
+    return (ticks == 0) ? 1 : ticks;
 }

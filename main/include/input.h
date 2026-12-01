@@ -40,9 +40,6 @@ typedef struct {
 /* isrButtonQueue je zde pouze pro debug účely, nemělo by jí jinak vyčítat nic kromě funkcí v input.c (obsahuje čistá data z interruptů). */
 extern QueueHandle_t isrButtonQueue;
 
-/* Queue kam chodí stisky tlačítek (je vyčítaná device_task). */
-extern QueueHandle_t buttonEventQueue;
-
 void input_setup(void);
 
 

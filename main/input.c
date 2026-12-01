@@ -1,4 +1,5 @@
 #include "input.h"
+#include "events.h"
 
 static const char *TAG = "input";
 
@@ -10,7 +11,6 @@ static const char *TAG = "input";
 
 
 QueueHandle_t isrButtonQueue;
-QueueHandle_t buttonEventQueue;
 
 
 const gpio_num_t button_pins[BTN_COUNT] = {
@@ -54,20 +54,22 @@ void button_control_task(void *args) {
       // printf("btn %d pressed\n", isr_event.id);  
       ESP_LOGI(TAG, "btn %d pressed", isr_event.id);
       
-      button_event_t event = {
-        .id = isr_event.id,
-        .action = ACTION_BTN_PRESS,
-        .time = isr_event.time
+      app_event_t app_ev = {
+        .type = EVT_BUTTON,
+        .data.btn = {
+          .id = isr_event.id,
+          .action = ACTION_BTN_PRESS,
+          .time = isr_event.time
+        }
       };
 
-      xQueueSend(buttonEventQueue, &event, 0);
+      events_post(&app_ev);
     }
   }
 }
 
 void input_setup(void) {
   isrButtonQueue = xQueueCreate(10, sizeof(isr_button_event_t));
-  buttonEventQueue = xQueueCreate(10, sizeof(button_event_t));
   
   gpio_install_isr_service(0);
   

@@ -58,6 +58,15 @@ static void menu_pop(ui_state_t *ui) {
     ui->dirty = true;
 }
 
+const char *ui_menu_title(ui_menu_id_t menu_id) {
+    switch (menu_id) {
+        case MENU_MAIN:   return "MENU";
+        case MENU_SYSTEM: return "SYSTEM";
+        case MENU_WIFI:   return "WIFI";
+    }
+    return "MENU";
+}
+
 size_t ui_menu_item_count(ui_menu_id_t menu_id) {
     switch (menu_id) {
         case MENU_MAIN:   return ARRAY_LEN(k_menu_main);
@@ -80,6 +89,18 @@ const char *ui_menu_item_label(ui_menu_id_t menu_id, size_t index) {
             return "";
     }
     return "";
+}
+
+bool ui_menu_item_is_submenu(ui_menu_id_t menu_id, size_t index) {
+    switch (menu_id) {
+        case MENU_MAIN:
+            return (index < ARRAY_LEN(k_menu_main)) && (k_menu_main[index].action == MENU_ACT_SUBMENU);
+        case MENU_SYSTEM:
+            return (index < ARRAY_LEN(k_menu_system)) && (k_menu_system[index].action == MENU_ACT_SUBMENU);
+        case MENU_WIFI:
+            return false;
+    }
+    return false;
 }
 
 void ui_init(ui_state_t *ui, ui_screen_t initial_screen) {

@@ -162,28 +162,74 @@ static void draw_menu(u8g2_t *u8g2, const ui_state_t *ui) {
     if (ui->menu_depth == 0) {
         return;
     }
-    
-    u8g2_DrawXBM(u8g2, 64, 25, 80, 40, xbm_strela_vlna_logo_small);
-    u8g2_SetFont(u8g2, u8g2_font_5x8_tf);
-    
+
     const ui_menu_frame_t *frame = &ui->menu_stack[ui->menu_depth - 1];
     size_t count = ui_menu_item_count(frame->id);
 
+    // Inverted header bar: menu title on the left, cursor/total on the right.
+    u8g2_DrawBox(u8g2, 0, 0, 128, 13);
+    u8g2_SetDrawColor(u8g2, 0);
+    u8g2_SetFont(u8g2, u8g2_font_6x10_tf);
+    u8g2_DrawStr(u8g2, 3, 10, ui_menu_title(frame->id));
+    if (count > 0) {
+        char counter[16];
+        snprintf(counter, sizeof(counter), "%u/%u", (unsigned)(frame->cursor + 1), (unsigned)count);
+        int cw = (int)u8g2_GetStrWidth(u8g2, counter);
+        u8g2_DrawStr(u8g2, 128 - 3 - cw, 10, counter);
+    }
+    u8g2_SetDrawColor(u8g2, 1);
+
     if (count == 0) {
-        u8g2_DrawStr(u8g2, 10, 8, "(prazdne)");
+        u8g2_SetFont(u8g2, u8g2_font_5x8_tf);
+        const char *empty = "(prazdne)";
+        int ex = (128 - (int)u8g2_GetStrWidth(u8g2, empty)) / 2;
+        u8g2_DrawStr(u8g2, ex, 38, empty);
         return;
     }
 
+    bool has_scroll = (count > UI_MENU_VISIBLE_ROWS);
+    int  pill_w     = has_scroll ? 120 : 124;
+
+    u8g2_SetFont(u8g2, u8g2_font_5x8_tf);
     for (uint8_t row = 0; row < UI_MENU_VISIBLE_ROWS; row++) {
         size_t idx = frame->scroll + row;
         if (idx >= count) {
             break;
         }
-        int y = (10 * row) + 8;
-        u8g2_DrawStr(u8g2, 10, y, ui_menu_item_label(frame->id, idx));
-        if (idx == frame->cursor) {
-            u8g2_DrawStr(u8g2, 0, y, ">");
+
+        int  row_y  = 15 + row * 12;
+        int  text_y = row_y + 8;
+        bool is_sel = (idx == frame->cursor);
+        bool is_sub = ui_menu_item_is_submenu(frame->id, idx);
+
+        if (is_sel) {
+            u8g2_DrawRBox(u8g2, 2, row_y, pill_w, 11, 2);
+            u8g2_SetDrawColor(u8g2, 0);
+        } else {
+            u8g2_SetDrawColor(u8g2, 1);
         }
+
+        int max_label_w = pill_w - 8 - (is_sub ? 8 : 0);
+        draw_truncated_str(u8g2, 6, text_y, max_label_w, ui_menu_item_label(frame->id, idx));
+        if (is_sub) {
+            u8g2_DrawStr(u8g2, 2 + pill_w - 8, text_y, ">");
+        }
+    }
+    u8g2_SetDrawColor(u8g2, 1);
+
+    // Slim scrollbar on the right edge when the list overflows 4 rows.
+    if (has_scroll) {
+        const int track_y = 15;
+        const int track_h = 47;
+        u8g2_DrawVLine(u8g2, 126, track_y, track_h);
+
+        int thumb_h = (int)((track_h * UI_MENU_VISIBLE_ROWS) / count);
+        if (thumb_h < 8) {
+            thumb_h = 8;
+        }
+        size_t max_scroll = count - UI_MENU_VISIBLE_ROWS;
+        int    thumb_y    = track_y + (int)(((track_h - thumb_h) * frame->scroll) / max_scroll);
+        u8g2_DrawBox(u8g2, 125, thumb_y, 2, thumb_h);
     }
 }
 

@@ -13,7 +13,7 @@
 #include "events.h"
 
 #define UI_MENU_MAX_DEPTH    4
-#define UI_MENU_VISIBLE_ROWS 6
+#define UI_MENU_VISIBLE_ROWS 4
 
 typedef enum {
     SCREEN_BOOT,
@@ -101,5 +101,7 @@ ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev);
 void ui_check_timers(ui_state_t *ui);
 TickType_t ui_next_timeout_ticks(const ui_state_t *ui);
 
+const char *ui_menu_title(ui_menu_id_t menu_id);
 size_t ui_menu_item_count(ui_menu_id_t menu_id);
 const char *ui_menu_item_label(ui_menu_id_t menu_id, size_t index);
+bool ui_menu_item_is_submenu(ui_menu_id_t menu_id, size_t index);

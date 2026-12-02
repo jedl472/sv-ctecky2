@@ -45,6 +45,7 @@ typedef struct {
     ui_cmd_type_t type;
     uint8_t       index;
     char          task; // 'A', 'B', or 'C' for UI_CMD_BUY
+    char          rfid[7];
 } ui_cmd_t;
 
 typedef struct {
@@ -79,6 +80,7 @@ typedef struct {
         char ip_str[16];
         char gw_str[16];
         bool connected;
+        uint8_t last_rfid[8];
     } sys_info;
 
     struct {

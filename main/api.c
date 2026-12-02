@@ -265,6 +265,14 @@ void api_setup(void)
     ESP_LOGI(TAG, "api worker setup finished");
 }
 
+bool api_is_server_running(int timeout_ms)
+{
+    if (!app_wifi_is_connected()) {
+        return false;
+    }
+    return http_json_server_reachable(timeout_ms);
+}
+
 uint32_t api_get_team_name(const char *team_rfid)
 {
     return enqueue_request(API_OP_TEAM_NAME, team_rfid, '\0');

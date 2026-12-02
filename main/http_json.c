@@ -1,8 +1,17 @@
 #include "http_json.h"
 
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <netdb.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include <esp_http_client.h>
 #include <esp_log.h>
@@ -146,4 +155,134 @@ http_json_resp_t http_json_get(const char *endpoint,
 
     esp_http_client_cleanup(client);
     return result;
+}
+
+static bool parse_server_host_port(const char *url, char *host_out, size_t host_size, uint16_t *port_out)
+{
+    if (url == NULL || host_out == NULL || host_size == 0 || port_out == NULL) {
+        return false;
+    }
+
+    uint16_t port = 80;
+    const char *p = url;
+    if (strncmp(p, "https://", 8) == 0) {
+        port = 443;
+        p += 8;
+    } else if (strncmp(p, "http://", 7) == 0) {
+        p += 7;
+    }
+
+    // Skip optional userinfo@ before any path/query delimiter.
+    const char *at = strchr(p, '@');
+    const char *slash = strchr(p, '/');
+    if (at != NULL && (slash == NULL || at < slash)) {
+        p = at + 1;
+    }
+
+    const char *host_end = p;
+    while (*host_end != '\0' && *host_end != ':' && *host_end != '/' &&
+           *host_end != '?' && *host_end != '#') {
+        host_end++;
+    }
+
+    size_t host_len = (size_t)(host_end - p);
+    if (host_len == 0 || host_len >= host_size) {
+        return false;
+    }
+    memcpy(host_out, p, host_len);
+    host_out[host_len] = '\0';
+
+    if (*host_end == ':') {
+        char *endptr = NULL;
+        unsigned long parsed = strtoul(host_end + 1, &endptr, 10);
+        if (endptr == host_end + 1 || parsed == 0 || parsed > 65535UL ||
+            (*endptr != '\0' && *endptr != '/' && *endptr != '?' && *endptr != '#')) {
+            return false;
+        }
+        port = (uint16_t)parsed;
+    }
+
+    *port_out = port;
+    return true;
+}
+
+bool http_json_server_reachable(int timeout_ms)
+{
+    if (timeout_ms <= 0) {
+        timeout_ms = 1000;
+    }
+
+    char host[128];
+    uint16_t port = 0;
+    if (!parse_server_host_port(CONFIG_SV_SERVER, host, sizeof(host), &port)) {
+        ESP_LOGW(TAG, "Invalid CONFIG_SV_SERVER URL: %s", CONFIG_SV_SERVER);
+        return false;
+    }
+
+    struct sockaddr_in dest = {
+        .sin_family = AF_INET,
+        .sin_port   = htons(port),
+    };
+
+    if (inet_pton(AF_INET, host, &dest.sin_addr) != 1) {
+        struct addrinfo hints = {
+            .ai_family   = AF_INET,
+            .ai_socktype = SOCK_STREAM,
+        };
+        struct addrinfo *res = NULL;
+        int gai_err = getaddrinfo(host, NULL, &hints, &res);
+        if (gai_err != 0 || res == NULL) {
+            ESP_LOGW(TAG, "DNS lookup failed for %s (%d)", host, gai_err);
+            if (res != NULL) {
+                freeaddrinfo(res);
+            }
+            return false;
+        }
+        dest.sin_addr = ((const struct sockaddr_in *)res->ai_addr)->sin_addr;
+        freeaddrinfo(res);
+    }
+
+    int sock = socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
+    if (sock < 0) {
+        ESP_LOGW(TAG, "socket() failed: errno %d", errno);
+        return false;
+    }
+
+    int flags = fcntl(sock, F_GETFL, 0);
+    if (flags < 0 || fcntl(sock, F_SETFL, flags | O_NONBLOCK) < 0) {
+        ESP_LOGW(TAG, "fcntl(O_NONBLOCK) failed: errno %d", errno);
+        close(sock);
+        return false;
+    }
+
+    bool reachable = false;
+    int rc = connect(sock, (const struct sockaddr *)&dest, sizeof(dest));
+    if (rc == 0) {
+        reachable = true;
+    } else if (errno == EINPROGRESS) {
+        fd_set wfds;
+        FD_ZERO(&wfds);
+        FD_SET(sock, &wfds);
+
+        struct timeval tv = {
+            .tv_sec  = timeout_ms / 1000,
+            .tv_usec = (suseconds_t)((timeout_ms % 1000) * 1000),
+        };
+
+        int sel = select(sock + 1, NULL, &wfds, NULL, &tv);
+        if (sel > 0 && FD_ISSET(sock, &wfds)) {
+            int so_err = 0;
+            socklen_t so_len = sizeof(so_err);
+            if (getsockopt(sock, SOL_SOCKET, SO_ERROR, &so_err, &so_len) == 0 && so_err == 0) {
+                reachable = true;
+            }
+        }
+    }
+
+    if (!reachable) {
+        ESP_LOGW(TAG, "Server %s:%u unreachable", host, (unsigned)port);
+    }
+
+    close(sock);
+    return reachable;
 }

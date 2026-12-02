@@ -30,7 +30,7 @@ static void draw_idle_no_wifi(u8g2_t *u8g2, const ui_state_t *ui) {
 
     u8g2_DrawBox(u8g2, 0, 53, 128, 11);
     u8g2_SetDrawColor(u8g2, 0);
-    u8g2_DrawStr(u8g2, 2, 62, "WIFI NEPRIPOJENA");
+    u8g2_DrawStr(u8g2, 2, 62, "WIFI ODPOJENA");
     u8g2_SetDrawColor(u8g2, 1);
 }
 

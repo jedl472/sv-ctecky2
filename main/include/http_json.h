@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include "esp_err.h"
 
@@ -20,3 +21,7 @@ http_json_resp_t http_json_get(const char *endpoint,
                                const char *json_body,
                                char *resp_buf,
                                size_t resp_buf_size);
+
+// Synchronously tests whether CONFIG_SV_SERVER accepts TCP connections within timeout_ms.
+// Safe to call from small-stack tasks (uses a single non-blocking socket + select).
+bool http_json_server_reachable(int timeout_ms);

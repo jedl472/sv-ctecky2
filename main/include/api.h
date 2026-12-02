@@ -41,6 +41,15 @@ typedef struct {
 // Creates the request queue and starts the background API worker task.
 void api_setup(void);
 
+// Default timeout (ms) for ad-hoc server reachability checks.
+#define API_SERVER_CHECK_TIMEOUT_MS 1000
+
+// Synchronously checks whether Wi-Fi is up and CONFIG_SV_SERVER accepts TCP connections.
+bool api_is_server_running(int timeout_ms);
+
+// Ad-hoc macro for checking whether the remote server is currently reachable.
+#define API_IS_SERVER_RUNNING() api_is_server_running(API_SERVER_CHECK_TIMEOUT_MS)
+
 // Non-blocking request helpers. Return a non-zero req_id on success, or 0 on failure/full queue.
 uint32_t api_get_team_name(const char *team_rfid);
 uint32_t api_get_team_balance(const char *team_rfid);

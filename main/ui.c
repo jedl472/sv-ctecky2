@@ -4,6 +4,7 @@
 #include <string.h>
 #include <esp_timer.h>
 
+#include "api.h"
 #include "wifi.h"
 
 typedef enum {
@@ -223,6 +224,11 @@ ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
                 ui_set_screen(ui, SCREEN_IDLE);
             }
             ui_show_toast(ui, "WiFi connected", 2000);
+
+            if(!API_IS_SERVER_RUNNING()) {
+                ui_show_error(ui, "SERVER ERROR", "server nedostupny", NULL);
+            }
+
             break;
 
         case EVT_WIFI_DISCONNECTED:
@@ -233,17 +239,29 @@ ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
             ui_set_screen(ui, SCREEN_IDLE_NO_WIFI);
             
             if (!ev->data.wifi_disconnected.will_retry) {
-                ui_show_toast(ui, "WiFi disconnected", 2000);
+                ui_show_error(ui, "WIFI ERROR", "wifi odpojena", NULL);
             }
             break;
 
         case EVT_NFC_TAG:
-            if (ui->screen == get_idle_screen(ui)) {
+            if(!(ui->sys_info.connected)) {
+                ui_show_error(ui, "WIFI ERROR", "neni pripojena wifi", NULL);
+                break;
+            }
+
+            if(!API_IS_SERVER_RUNNING()) {
+                ui_show_error(ui, "SERVER ERROR", "server neni dostupny", NULL);
+                break;
+            }
+
             
+
+            if (ui->screen == get_idle_screen(ui)) {
+                memcpy(ui->sys_info.last_rfid, ev->data.nfc.uid, 8);
                 ui->request.selected_task = 'A';
                 ui->request.sending       = false;
                 ui_set_screen(ui, SCREEN_REQUEST);
-                
+
             }
             break;
 

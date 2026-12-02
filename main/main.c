@@ -5,6 +5,7 @@
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -17,21 +18,56 @@
 #include "input.h"
 #include "nfc.h"
 #include "wifi.h"
+#include "api.h"
 
 static const char *TAG = "main";
 
 
 void cb_request_return_last(ui_state_t *ui) {
-    (void)ui;
-    // printf("invoked return last action\n");
+    if(!(ui->sys_info.connected)) {
+        ui_show_error(ui, "WIFI ERROR", "neni pripojena wifi", NULL);
+        return;
+    }
+
+    if(!API_IS_SERVER_RUNNING()) {
+        ui_show_error(ui, "SERVER ERROR", "server neni dostupny", NULL);
+        return;
+    }
+
+    uint32_t req_id = api_return_last_action();
+    
+    if(req_id == 0) {
+        ui_show_error(ui, "API ERROR", NULL, NULL);
+        return;
+    } else {
+        ui_show_toast(ui, "Odeslana zadost o vraceni.", 1500);
+    }
 }
 
 void cb_request_buy(ui_state_t *ui, char task) {
     ESP_LOGI(TAG, "invoked buy request for task %c", task);
-    char msg[24];
-    ui_set_screen(ui, SCREEN_IDLE);
-    snprintf(msg, sizeof(msg), "Odeslano: %c", task);
-    ui_show_toast(ui, msg, 1500);
+    if(!(ui->sys_info.connected)) {
+        ui_show_error(ui, "WIFI ERROR", "neni pripojena wifi", NULL);
+        return;
+    }
+
+    if(!API_IS_SERVER_RUNNING()) {
+        ui_show_error(ui, "SERVER ERROR", "server neni dostupny", NULL);
+        return;
+    }
+    
+    uint32_t req_id = api_buy((char*)(ui->sys_info.last_rfid), task);
+    
+    if(req_id == 0) {
+        ui_show_error(ui, "API ERROR", NULL, NULL);
+        return;
+    } else {
+        char msg[24];
+        ui_set_screen(ui, SCREEN_IDLE);
+        snprintf(msg, sizeof(msg), "Odeslano: %c", task);
+        ui_show_toast(ui, msg, 1500);
+    }
+    
 }
 
 void cb_soft_reboot(ui_state_t *ui) {

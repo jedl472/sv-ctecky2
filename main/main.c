@@ -26,6 +26,14 @@ void cb_request_return_last(ui_state_t *ui) {
     // printf("invoked return last action\n");
 }
 
+void cb_request_buy(ui_state_t *ui, char task) {
+    ESP_LOGI(TAG, "invoked buy request for task %c", task);
+    char msg[24];
+    ui_set_screen(ui, SCREEN_IDLE);
+    snprintf(msg, sizeof(msg), "Odeslano: %c", task);
+    ui_show_toast(ui, msg, 1500);
+}
+
 void cb_soft_reboot(ui_state_t *ui) {
     ESP_LOGI(TAG, "invoking soft reboot callback");
     ui_set_screen(ui, SCREEN_IDLE);
@@ -70,6 +78,9 @@ static void handle_ui_cmd(ui_state_t *ui, ui_cmd_t cmd) {
             break;
         case UI_CMD_DISCONNECT_WIFI:
             cb_disconnect_wifi(ui);
+            break;
+        case UI_CMD_BUY:
+            cb_request_buy(ui, cmd.task);
             break;
     }
 }

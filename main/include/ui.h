@@ -19,6 +19,7 @@ typedef enum {
     SCREEN_BOOT,
     SCREEN_IDLE,
     SCREEN_IDLE_NO_WIFI,
+    SCREEN_ERROR,
     SCREEN_REQUEST,
     SCREEN_MENU,
     SCREEN_SYS_INFO,
@@ -37,11 +38,13 @@ typedef enum {
     UI_CMD_REBOOT,
     UI_CMD_CONNECT_WIFI,
     UI_CMD_DISCONNECT_WIFI,
+    UI_CMD_BUY,
 } ui_cmd_type_t;
 
 typedef struct {
     ui_cmd_type_t type;
     uint8_t       index;
+    char          task; // 'A', 'B', or 'C' for UI_CMD_BUY
 } ui_cmd_t;
 
 typedef struct {
@@ -68,8 +71,8 @@ typedef struct {
     struct {
         char team_name[24];
         char balance[16];
-        char task_type[16];
-        char action[16];
+        char selected_task; // 'A', 'B', or 'C'
+        bool sending;       // true while buy request is in flight
     } request;
 
     struct {
@@ -77,11 +80,19 @@ typedef struct {
         char gw_str[16];
         bool connected;
     } sys_info;
+
+    struct {
+        char        title[20];
+        char        message[64];
+        char        detail[24];
+        ui_screen_t return_to;
+    } error;
 } ui_state_t;
 
 void ui_init(ui_state_t *ui, ui_screen_t initial_screen);
 void ui_set_screen(ui_state_t *ui, ui_screen_t screen);
 void ui_show_toast(ui_state_t *ui, const char *msg, uint32_t timeout_ms);
+void ui_show_error(ui_state_t *ui, const char *title, const char *message, const char *detail);
 
 ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev);
 void ui_check_timers(ui_state_t *ui);

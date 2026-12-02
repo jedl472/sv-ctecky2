@@ -1,5 +1,7 @@
 #include "ui_draw.h"
 
+#include <string.h>
+
 #include "sdkconfig.h"
 #include "lcd.h"
 #include "ui_assets.h"
@@ -32,26 +34,105 @@ static void draw_idle_no_wifi(u8g2_t *u8g2, const ui_state_t *ui) {
     u8g2_SetDrawColor(u8g2, 1);
 }
 
+static void draw_truncated_str(u8g2_t *u8g2, int x, int y, int max_w, const char *str) {
+    if (max_w <= 0 || str == NULL) {
+        return;
+    }
+    if ((int)u8g2_GetStrWidth(u8g2, str) <= max_w) {
+        u8g2_DrawStr(u8g2, x, y, str);
+        return;
+    }
+
+    char buf[32];
+    strlcpy(buf, str, sizeof(buf) - 2);
+    size_t len = strlen(buf);
+    while (len > 0) {
+        len--;
+        buf[len]     = '.';
+        buf[len + 1] = '.';
+        buf[len + 2] = '\0';
+        if ((int)u8g2_GetStrWidth(u8g2, buf) <= max_w) {
+            u8g2_DrawStr(u8g2, x, y, buf);
+            return;
+        }
+    }
+}
+
 static void draw_request(u8g2_t *u8g2, const ui_state_t *ui) {
-    u8g2_SetFont(u8g2, u8g2_font_6x10_tf);
-    u8g2_DrawFrame(u8g2, -1, 0, 130, 12);
-    u8g2_DrawStr(u8g2, 10, 10, "Nastavte parametry");
-
-    u8g2_SetFont(u8g2, u8g2_font_5x8_tf);
-    u8g2_DrawStr(u8g2, 0, 21, "Nazev tymu: ");
-    u8g2_DrawStr(u8g2, 64, 21, ui->request.team_name);
-    u8g2_DrawStr(u8g2, 0, 30, "Stav uctu: ");
-    u8g2_DrawStr(u8g2, 64, 30, ui->request.balance);
-    u8g2_DrawStr(u8g2, 0, 37, "-------------------------");
-    u8g2_DrawStr(u8g2, 5, 44, "Typ ulohy: ");
-    u8g2_DrawStr(u8g2, 64, 44, ui->request.task_type);
-    u8g2_DrawStr(u8g2, 5, 54, "Typ akce:  ");
-
+    // Compact inverted header: team name on the left, balance right-aligned.
+    u8g2_DrawBox(u8g2, 0, 0, 128, 14);
     u8g2_SetDrawColor(u8g2, 0);
-    u8g2_DrawBox(u8g2, 64, 47, 64, 10);
+    u8g2_SetFont(u8g2, u8g2_font_6x10_tf);
+
+    int bal_w = (int)u8g2_GetStrWidth(u8g2, ui->request.balance);
+    int bal_x = 128 - 3 - bal_w;
+    if (bal_x < 40) {
+        bal_x = 40;
+    }
+    u8g2_DrawStr(u8g2, bal_x, 10, ui->request.balance);
+    draw_truncated_str(u8g2, 3, 10, bal_x - 3 - 4, ui->request.team_name);
     u8g2_SetDrawColor(u8g2, 1);
 
-    u8g2_DrawStr(u8g2, 64, 54, ui->request.action);
+    // Centered caption above the segmented bar.
+    u8g2_SetFont(u8g2, u8g2_font_5x8_tf);
+    const char *caption = "Koupit ulohu";
+    int cap_x = (128 - (int)u8g2_GetStrWidth(u8g2, caption)) / 2;
+    u8g2_DrawStr(u8g2, cap_x, 24, caption);
+
+    // Joined 3-segment rounded pill bar for A / B / C.
+    const int bar_x = 10;
+    const int bar_y = 28;
+    const int bar_w = 108;
+    const int bar_h = 21;
+    const int seg_w = 36;
+
+    u8g2_DrawRFrame(u8g2, bar_x, bar_y, bar_w, bar_h, 3);
+    u8g2_DrawVLine(u8g2, bar_x + seg_w, bar_y, bar_h);
+    u8g2_DrawVLine(u8g2, bar_x + seg_w * 2, bar_y, bar_h);
+
+    int selected_idx = 0;
+    if (ui->request.selected_task == 'B') {
+        selected_idx = 1;
+    } else if (ui->request.selected_task == 'C') {
+        selected_idx = 2;
+    }
+
+    if (selected_idx == 0) {
+        u8g2_DrawRBox(u8g2, bar_x, bar_y, seg_w, bar_h, 3);
+        u8g2_DrawBox(u8g2, bar_x + seg_w - 3, bar_y, 4, bar_h);
+    } else if (selected_idx == 1) {
+        u8g2_DrawBox(u8g2, bar_x + seg_w, bar_y, seg_w + 1, bar_h);
+    } else {
+        u8g2_DrawRBox(u8g2, bar_x + seg_w * 2, bar_y, seg_w, bar_h, 3);
+        u8g2_DrawBox(u8g2, bar_x + seg_w * 2, bar_y, 3, bar_h);
+    }
+
+    u8g2_SetFont(u8g2, u8g2_font_helvB12_tf);
+    int text_y = bar_y + (bar_h + u8g2_GetAscent(u8g2)) / 2;
+    static const char *const labels[3] = { "A", "B", "C" };
+    for (int i = 0; i < 3; i++) {
+        u8g2_SetDrawColor(u8g2, (i == selected_idx) ? 0 : 1);
+        int label_w = (int)u8g2_GetStrWidth(u8g2, labels[i]);
+        int label_x = bar_x + i * seg_w + (seg_w - label_w) / 2;
+        u8g2_DrawStr(u8g2, label_x, text_y, labels[i]);
+    }
+    u8g2_SetDrawColor(u8g2, 1);
+
+    // Footer hints (or sending status bar).
+    u8g2_SetFont(u8g2, u8g2_font_5x8_tf);
+    if (ui->request.sending) {
+        u8g2_DrawBox(u8g2, 0, 53, 128, 11);
+        u8g2_SetDrawColor(u8g2, 0);
+        const char *sending_txt = "Odesilam...";
+        int sx = (128 - (int)u8g2_GetStrWidth(u8g2, sending_txt)) / 2;
+        u8g2_DrawStr(u8g2, sx, 61, sending_txt);
+        u8g2_SetDrawColor(u8g2, 1);
+    } else {
+        u8g2_DrawStr(u8g2, 2, 62, "ESC:Zpet");
+        const char *ok_txt = "ENT:Koupit";
+        int ok_x = 128 - 2 - (int)u8g2_GetStrWidth(u8g2, ok_txt);
+        u8g2_DrawStr(u8g2, ok_x, 62, ok_txt);
+    }
 }
 
 static void draw_menu(u8g2_t *u8g2, const ui_state_t *ui) {
@@ -101,6 +182,118 @@ static void draw_sys_info(u8g2_t *u8g2, const ui_state_t *ui) {
     u8g2_DrawStr(u8g2, 0, 60, "<server>");
 }
 
+static void draw_wrapped_centered(u8g2_t *u8g2, int y, int line_h, int max_w, int max_lines, const char *text) {
+    if (text == NULL || text[0] == '\0' || max_lines <= 0 || max_w <= 0) {
+        return;
+    }
+
+    const char *p = text;
+    for (int line = 0; line < max_lines && *p != '\0'; line++) {
+        while (*p == ' ') {
+            p++;
+        }
+        if (*p == '\0') {
+            break;
+        }
+
+        char buf[64];
+        size_t len = 0;
+        size_t last_space_len = 0;
+        const char *after_last_space = NULL;
+        bool overflow = false;
+
+        while (p[len] != '\0' && len < sizeof(buf) - 3) {
+            buf[len]     = p[len];
+            buf[len + 1] = '\0';
+
+            if ((int)u8g2_GetStrWidth(u8g2, buf) > max_w) {
+                overflow = true;
+                break;
+            }
+            if (p[len] == ' ') {
+                last_space_len   = len;
+                after_last_space = &p[len + 1];
+            }
+            len++;
+        }
+
+        if (overflow) {
+            if (line < max_lines - 1 && last_space_len > 0) {
+                buf[last_space_len] = '\0';
+                p = after_last_space;
+            } else {
+                buf[len] = '\0';
+                p += len;
+            }
+        } else {
+            buf[len] = '\0';
+            p += len;
+        }
+
+        size_t out_len = strlen(buf);
+        while (out_len > 0 && buf[out_len - 1] == ' ') {
+            buf[--out_len] = '\0';
+        }
+
+        if (line == max_lines - 1) {
+            while (*p == ' ') {
+                p++;
+            }
+            if (*p != '\0') {
+                while (out_len > 0) {
+                    buf[out_len]     = '.';
+                    buf[out_len + 1] = '.';
+                    buf[out_len + 2] = '\0';
+                    if ((int)u8g2_GetStrWidth(u8g2, buf) <= max_w) {
+                        break;
+                    }
+                    out_len--;
+                }
+            }
+        }
+
+        int line_x = (128 - (int)u8g2_GetStrWidth(u8g2, buf)) / 2;
+        u8g2_DrawStr(u8g2, line_x, y + line * line_h, buf);
+    }
+}
+
+static void draw_error(u8g2_t *u8g2, const ui_state_t *ui) {
+    // Inverted header bar with vector warning triangle and title.
+    u8g2_DrawBox(u8g2, 0, 0, 128, 15);
+    u8g2_SetDrawColor(u8g2, 0);
+    u8g2_DrawTriangle(u8g2, 9, 2, 3, 12, 15, 12);
+    u8g2_SetDrawColor(u8g2, 1);
+    u8g2_DrawVLine(u8g2, 9, 5, 4);
+    u8g2_DrawPixel(u8g2, 9, 10);
+
+    u8g2_SetDrawColor(u8g2, 0);
+    u8g2_SetFont(u8g2, u8g2_font_6x10_tf);
+    draw_truncated_str(u8g2, 19, 11, 128 - 19 - 3, ui->error.title);
+    u8g2_SetDrawColor(u8g2, 1);
+
+    // Auto-wrapped centered message + optional detail line.
+    bool has_detail = (ui->error.detail[0] != '\0');
+    u8g2_SetFont(u8g2, u8g2_font_6x10_tf);
+    draw_wrapped_centered(u8g2, has_detail ? 26 : 30, 11, 120, 2, ui->error.message);
+
+    if (has_detail) {
+        u8g2_SetFont(u8g2, u8g2_font_5x8_tf);
+        int detail_w = (int)u8g2_GetStrWidth(u8g2, ui->error.detail);
+        if (detail_w <= 120) {
+            u8g2_DrawStr(u8g2, (128 - detail_w) / 2, 48, ui->error.detail);
+        } else {
+            draw_truncated_str(u8g2, 4, 48, 120, ui->error.detail);
+        }
+    }
+
+    // Subtle footer divider and dismiss hint.
+    u8g2_DrawHLine(u8g2, 16, 52, 96);
+    u8g2_SetFont(u8g2, u8g2_font_5x8_tf);
+    const char *hint = "ESC / ENT: OK";
+    int hint_x = (128 - (int)u8g2_GetStrWidth(u8g2, hint)) / 2;
+    u8g2_DrawStr(u8g2, hint_x, 62, hint);
+}
+
 static void draw_toast_overlay(u8g2_t *u8g2, const char *text) {
     u8g2_SetFont(u8g2, u8g2_font_5x8_tf);
     u8g2_SetDrawColor(u8g2, 0);
@@ -123,6 +316,7 @@ void ui_render(const ui_state_t *ui) {
         case SCREEN_MENU:     draw_menu(u8g2, ui);      break;
         case SCREEN_SYS_INFO: draw_sys_info(u8g2, ui);  break;
         case SCREEN_USB_MODE: draw_usb_mode(u8g2);      break;
+        case SCREEN_ERROR:    draw_error(u8g2, ui);     break;
     }
 
     if (ui->toast.active) {

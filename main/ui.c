@@ -91,13 +91,15 @@ void ui_init(ui_state_t *ui, ui_screen_t initial_screen) {
     ui->screen = initial_screen;
     ui->dirty  = true;
 
-    snprintf(ui->request.team_name, sizeof(ui->request.team_name), "<nazev tymu>");
-    snprintf(ui->request.balance,   sizeof(ui->request.balance),   "<stav uctu>");
-    snprintf(ui->request.task_type, sizeof(ui->request.task_type), "<typ ulohy>");
-    snprintf(ui->request.action,    sizeof(ui->request.action),    "<akce>");
+    snprintf(ui->request.team_name, sizeof(ui->request.team_name), "Tym");
+    snprintf(ui->request.balance,   sizeof(ui->request.balance),   "---");
+    ui->request.selected_task = 'A';
+    ui->request.sending       = false;
 
     snprintf(ui->sys_info.ip_str, sizeof(ui->sys_info.ip_str), "0.0.0.0");
     snprintf(ui->sys_info.gw_str, sizeof(ui->sys_info.gw_str), "0.0.0.0");
+
+    ui->error.return_to = initial_screen;
 }
 
 void ui_set_screen(ui_state_t *ui, ui_screen_t screen) {
@@ -114,8 +116,24 @@ void ui_show_toast(ui_state_t *ui, const char *msg, uint32_t timeout_ms) {
     ui->dirty            = true;
 }
 
+void ui_show_error(ui_state_t *ui, const char *title, const char *message, const char *detail) {
+    if (ui->screen != SCREEN_ERROR) {
+        ui->error.return_to = ui->screen;
+    } else if (ui->error.return_to == SCREEN_ERROR) {
+        ui->error.return_to = get_idle_screen(ui);
+    }
+
+    const char *safe_title = (title != NULL && title[0] != '\0') ? title : "CHYBA";
+    snprintf(ui->error.title,   sizeof(ui->error.title),   "%s", safe_title);
+    snprintf(ui->error.message, sizeof(ui->error.message), "%s", (message != NULL) ? message : "");
+    snprintf(ui->error.detail,  sizeof(ui->error.detail),  "%s", (detail  != NULL) ? detail  : "");
+
+    ui->screen = SCREEN_ERROR;
+    ui->dirty  = true;
+}
+
 static ui_cmd_t handle_menu_button(ui_state_t *ui, button_id_t btn) {
-    ui_cmd_t cmd = { .type = UI_CMD_NONE, .index = 0 };
+    ui_cmd_t cmd = { .type = UI_CMD_NONE, .index = 0, .task = '\0' };
 
     if (ui->menu_depth == 0) {
         ui->screen = get_idle_screen(ui);
@@ -194,7 +212,7 @@ static ui_cmd_t handle_menu_button(ui_state_t *ui, button_id_t btn) {
 }
 
 ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
-    ui_cmd_t cmd = { .type = UI_CMD_NONE, .index = 0 };
+    ui_cmd_t cmd = { .type = UI_CMD_NONE, .index = 0, .task = '\0' };
 
     switch (ev->type) {
         case EVT_WIFI_CONNECTED:
@@ -221,7 +239,11 @@ ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
 
         case EVT_NFC_TAG:
             if (ui->screen == get_idle_screen(ui)) {
+            
+                ui->request.selected_task = 'A';
+                ui->request.sending       = false;
                 ui_set_screen(ui, SCREEN_REQUEST);
+                
             }
             break;
 
@@ -247,9 +269,48 @@ ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
                     }
                     break;
 
+                case SCREEN_ERROR:
+                    if (ev->data.btn.id == BTN_ESC || ev->data.btn.id == BTN_ENT) {
+                        ui_screen_t next = ui->error.return_to;
+                        if (next == SCREEN_IDLE || next == SCREEN_IDLE_NO_WIFI || next == SCREEN_ERROR) {
+                            next = get_idle_screen(ui);
+                        }
+                        ui_set_screen(ui, next);
+                    }
+                    break;
+
                 case SCREEN_REQUEST:
-                    if (ev->data.btn.id == BTN_ESC) {
-                        ui_set_screen(ui, get_idle_screen(ui));
+                    switch (ev->data.btn.id) {
+                        case BTN_LEFT:
+                            if (!ui->request.sending && ui->request.selected_task != 'A') {
+                                ui->request.selected_task = 'A';
+                                ui->dirty = true;
+                            }
+                            break;
+                        case BTN_UP:
+                            if (!ui->request.sending && ui->request.selected_task != 'B') {
+                                ui->request.selected_task = 'B';
+                                ui->dirty = true;
+                            }
+                            break;
+                        case BTN_RIGHT:
+                            if (!ui->request.sending && ui->request.selected_task != 'C') {
+                                ui->request.selected_task = 'C';
+                                ui->dirty = true;
+                            }
+                            break;
+                        case BTN_ENT:
+                            if (!ui->request.sending) {
+                                cmd.type = UI_CMD_BUY;
+                                cmd.task = ui->request.selected_task;
+                            }
+                            break;
+                        case BTN_ESC:
+                            ui->request.sending = false;
+                            ui_set_screen(ui, get_idle_screen(ui));
+                            break;
+                        default:
+                            break;
                     }
                     break;
 

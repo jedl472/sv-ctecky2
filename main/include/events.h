@@ -11,12 +11,14 @@
 
 #include "input.h"
 #include "nfc.h"
+#include "api.h"
 
 typedef enum {
     EVT_BUTTON,
     EVT_NFC_TAG,
     EVT_WIFI_CONNECTED,     // STA connected and received an IPv4 address
     EVT_WIFI_DISCONNECTED,  // STA disconnected from AP or failed to connect
+    EVT_API_RESULT,         // Async REST API request finished
 } app_event_type_t;
 
 typedef struct {
@@ -31,6 +33,7 @@ typedef struct {
             uint8_t reason;     // ESP-IDF wifi_err_reason_t (0 if manual/lost IP)
             bool    will_retry; // true if wifi.c is automatically retrying
         } wifi_disconnected;
+        api_result_t api;
     } data;
 } app_event_t;
 

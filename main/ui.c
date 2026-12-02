@@ -257,6 +257,10 @@ ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
                     break;
             }
             break;
+
+        case EVT_API_RESULT:
+            // TODO: handle API responses (ev->data.api)
+            break;
     }
 
     return cmd;

@@ -18,7 +18,6 @@
 typedef enum {
     SCREEN_BOOT,
     SCREEN_IDLE,
-    SCREEN_IDLE_NO_WIFI,
     SCREEN_ERROR,
     SCREEN_REQUEST,
     SCREEN_MENU,

@@ -1,5 +1,6 @@
 #include "ui_draw.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "sdkconfig.h"
@@ -19,19 +20,41 @@ static void draw_usb_mode(u8g2_t *u8g2) {
 }
 
 static void draw_idle(u8g2_t *u8g2, const ui_state_t *ui) {
-    u8g2_SetFont(u8g2, u8g2_font_5x8_tf);
-    int y_offset = ui->toast.active ? -4 : 0;
-    u8g2_DrawXBM(u8g2, 0, y_offset, 128, 64, xbm_strela_vlna_logo);
-}
+    // Full-size hero logo shifted up slightly to leave room for the footer strip.
+    u8g2_DrawXBM(u8g2, 0, 0, 128, 64, xbm_strela_vlna_logo);
 
-static void draw_idle_no_wifi(u8g2_t *u8g2, const ui_state_t *ui) {
     u8g2_SetFont(u8g2, u8g2_font_5x8_tf);
-    u8g2_DrawXBM(u8g2, 0, -5, 128, 64, xbm_strela_vlna_logo);
 
-    u8g2_DrawBox(u8g2, 0, 53, 128, 11);
+    // // Top-left corner: device ID.
+    // char id_buf[16];
+    // snprintf(id_buf, sizeof(id_buf), "ID: %s", CONFIG_SV_DEVICE_ID);
+    // int id_w = (int)u8g2_GetStrWidth(u8g2, id_buf);
+    // u8g2_SetDrawColor(u8g2, 0);
+    // u8g2_DrawBox(u8g2, 0, 0, id_w + 4, 10);
+    // u8g2_SetDrawColor(u8g2, 1);
+    // u8g2_DrawStr(u8g2, 2, 8, id_buf);
+
+    // Top-right corner: Wi-Fi status pill (outlined when online, inverted when offline).
+    const char *wifi_txt = ui->sys_info.connected ? "WiFi ON" : "WiFi OFF";
+    int wifi_w = (int)u8g2_GetStrWidth(u8g2, wifi_txt);
+    int pill_w = wifi_w + 6;
+    int pill_x = 128 - pill_w - 1;
     u8g2_SetDrawColor(u8g2, 0);
-    u8g2_DrawStr(u8g2, 2, 62, "WIFI ODPOJENA");
+    u8g2_DrawBox(u8g2, pill_x - 1, 0, pill_w + 2, 11);
     u8g2_SetDrawColor(u8g2, 1);
+    if (ui->sys_info.connected) {
+        u8g2_DrawRFrame(u8g2, pill_x, 0, pill_w, 10, 2);
+        u8g2_DrawStr(u8g2, pill_x + 3, 8, wifi_txt);
+    } else {
+        u8g2_DrawRBox(u8g2, pill_x, 0, pill_w, 10, 2);
+        u8g2_SetDrawColor(u8g2, 0);
+        u8g2_DrawStr(u8g2, pill_x + 3, 8, wifi_txt);
+        u8g2_SetDrawColor(u8g2, 1);
+    }
+
+    const char *menu_txt = "ENT:Menu";
+    int menu_x = 2;  //128 - 2 - (int)u8g2_GetStrWidth(u8g2, menu_txt);
+    u8g2_DrawStr(u8g2, menu_x, 62, menu_txt);
 }
 
 static void draw_truncated_str(u8g2_t *u8g2, int x, int y, int max_w, const char *str) {
@@ -311,7 +334,6 @@ void ui_render(const ui_state_t *ui) {
     switch (ui->screen) {
         case SCREEN_BOOT:     draw_boot(u8g2);          break;
         case SCREEN_IDLE:     draw_idle(u8g2, ui);      break;
-        case SCREEN_IDLE_NO_WIFI: draw_idle_no_wifi(u8g2, ui);      break;
         case SCREEN_REQUEST:  draw_request(u8g2, ui);   break;
         case SCREEN_MENU:     draw_menu(u8g2, ui);      break;
         case SCREEN_SYS_INFO: draw_sys_info(u8g2, ui);  break;

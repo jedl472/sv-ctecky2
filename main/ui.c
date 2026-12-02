@@ -34,11 +34,6 @@ static const menu_item_t k_menu_system[] = {
 
 #define ARRAY_LEN(arr) (sizeof(arr) / sizeof((arr)[0]))
 
-// helper to sometimes replace idle screen with no wifi popup
-static ui_screen_t get_idle_screen(const ui_state_t *ui) {
-        return ui->sys_info.connected ? SCREEN_IDLE : SCREEN_IDLE_NO_WIFI;
-}
-
 static void menu_push(ui_state_t *ui, ui_menu_id_t menu_id) {
     if (ui->menu_depth >= UI_MENU_MAX_DEPTH) {
         return;
@@ -58,7 +53,7 @@ static void menu_pop(ui_state_t *ui) {
         ui->menu_depth--;
     }
     if (ui->menu_depth == 0) {
-        ui->screen = get_idle_screen(ui);
+        ui->screen = SCREEN_IDLE;
     }
     ui->dirty = true;
 }
@@ -121,7 +116,7 @@ void ui_show_error(ui_state_t *ui, const char *title, const char *message, const
     if (ui->screen != SCREEN_ERROR) {
         ui->error.return_to = ui->screen;
     } else if (ui->error.return_to == SCREEN_ERROR) {
-        ui->error.return_to = get_idle_screen(ui);
+        ui->error.return_to = SCREEN_IDLE;
     }
 
     const char *safe_title = (title != NULL && title[0] != '\0') ? title : "CHYBA";
@@ -137,7 +132,7 @@ static ui_cmd_t handle_menu_button(ui_state_t *ui, button_id_t btn) {
     ui_cmd_t cmd = { .type = UI_CMD_NONE, .index = 0, .task = '\0' };
 
     if (ui->menu_depth == 0) {
-        ui->screen = get_idle_screen(ui);
+        ui->screen = SCREEN_IDLE;
         ui->dirty  = true;
         return cmd;
     }
@@ -179,7 +174,7 @@ static ui_cmd_t handle_menu_button(ui_state_t *ui, button_id_t btn) {
                 cmd.type       = UI_CMD_CONNECT_WIFI;
                 cmd.index      = frame->cursor;
                 ui->menu_depth = 0;
-                ui->screen     = get_idle_screen(ui);
+                ui->screen     = SCREEN_IDLE;
                 ui->dirty      = true;
                 break;
             }
@@ -198,7 +193,7 @@ static ui_cmd_t handle_menu_button(ui_state_t *ui, button_id_t btn) {
                     cmd.type = (ui_cmd_type_t)item->target;
                     if (item->close_on_ok) {
                         ui->menu_depth = 0;
-                        ui->screen     = get_idle_screen(ui);
+                        ui->screen     = SCREEN_IDLE;
                         ui->dirty      = true;
                     }
                     break;
@@ -295,9 +290,6 @@ ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
             ui->sys_info.connected = true;
             snprintf(ui->sys_info.ip_str, sizeof(ui->sys_info.ip_str), IPSTR, IP2STR(&ev->data.wifi_connected.ip_info.ip));
             snprintf(ui->sys_info.gw_str, sizeof(ui->sys_info.gw_str), IPSTR, IP2STR(&ev->data.wifi_connected.ip_info.gw));
-            if (ui->screen == SCREEN_IDLE_NO_WIFI) {
-                ui_set_screen(ui, SCREEN_IDLE);
-            }
             ui_show_toast(ui, "WiFi connected", 2000);
 
             if(!API_IS_SERVER_RUNNING()) {
@@ -311,7 +303,8 @@ ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
             snprintf(ui->sys_info.ip_str, sizeof(ui->sys_info.ip_str), "0.0.0.0");
             snprintf(ui->sys_info.gw_str, sizeof(ui->sys_info.gw_str), "0.0.0.0");
 
-            ui_set_screen(ui, SCREEN_IDLE_NO_WIFI);
+            ui_set_screen(ui, SCREEN_IDLE);
+            ui->dirty = true;
             
             if (!ev->data.wifi_disconnected.will_retry) {
                 ui_show_error(ui, "WIFI ERROR", "wifi odpojena", NULL);
@@ -331,7 +324,7 @@ ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
 
                         
 
-            if (ui->screen == get_idle_screen(ui)) {
+            if (ui->screen == SCREEN_IDLE) {
                 size_t pos = 0;
                 ui->sys_info.last_rfid[0] = '\0';
                 for (uint8_t i = 0; i < ev->data.nfc.uid_len && pos + 2 < sizeof(ui->sys_info.last_rfid); i++) {
@@ -357,7 +350,7 @@ ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
             }
 
             switch (ui->screen) {
-                case SCREEN_IDLE: case SCREEN_IDLE_NO_WIFI:
+                case SCREEN_IDLE:
                     if (ev->data.btn.id == BTN_ENT) {
                         menu_push(ui, MENU_MAIN);
                     }
@@ -369,15 +362,15 @@ ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
 
                 case SCREEN_SYS_INFO:
                     if (ev->data.btn.id == BTN_ESC) {
-                        ui_set_screen(ui, (ui->menu_depth > 0) ? SCREEN_MENU : get_idle_screen(ui));
+                        ui_set_screen(ui, (ui->menu_depth > 0) ? SCREEN_MENU : SCREEN_IDLE);
                     }
                     break;
 
                 case SCREEN_ERROR:
                     if (ev->data.btn.id == BTN_ESC || ev->data.btn.id == BTN_ENT) {
                         ui_screen_t next = ui->error.return_to;
-                        if (next == SCREEN_IDLE || next == SCREEN_IDLE_NO_WIFI || next == SCREEN_ERROR) {
-                            next = get_idle_screen(ui);
+                        if (next == SCREEN_ERROR) {
+                            next = SCREEN_IDLE;
                         }
                         ui_set_screen(ui, next);
                     }
@@ -413,7 +406,7 @@ ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
                             ui->request.sending        = false;
                             ui->request.name_req_id    = 0;
                             ui->request.balance_req_id = 0;
-                            ui_set_screen(ui, get_idle_screen(ui));
+                            ui_set_screen(ui, SCREEN_IDLE);
                             break;
                         default:
                             break;

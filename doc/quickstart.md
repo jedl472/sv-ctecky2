@@ -7,7 +7,7 @@ Tato sekce dokumentace obsahuje návod jak s kompletně čistou čtečkou uděla
 2. donastavení Kconfigu
 3. build a flash
 
-Pokud máte zkušenosti s Arduinem, kód pro ESP vypadá dost podobně, ale využívá FreeRTOS, což může na první pohled vypadat chaoticky. Do detailu je to popsáno v sekci struktura.md.
+Pokud máte zkušenosti s Arduinem, kód pro ESP vypadá dost podobně, ale využívá FreeRTOS. Do detailu je (*bude) to popsáno v sekci struktura.md.
 
 
 

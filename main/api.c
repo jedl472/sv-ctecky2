@@ -104,8 +104,8 @@ static void parse_response(api_result_t *res, const char *body, size_t body_len)
 {
     cJSON *root = (body_len > 0) ? cJSON_ParseWithLength(body, body_len) : NULL;
 
-    // Non-2xx HTTP status is treated as a server-side failure.
-    if (res->http_code < 200 || res->http_code >= 300) {
+    // Any non-200 HTTP status is treated as a server-side failure.
+    if (res->http_code != 200) {
         res->status = API_ERR_HTTP_STATUS;
         extract_json_message(root, res->message, sizeof(res->message));
         if (res->message[0] == '\0') {

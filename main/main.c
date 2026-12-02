@@ -56,7 +56,7 @@ void cb_request_buy(ui_state_t *ui, char task) {
         return;
     }
     
-    uint32_t req_id = api_buy((char*)(ui->sys_info.last_rfid), task);
+    uint32_t req_id = api_buy(ui->sys_info.last_rfid, task);
     
     if(req_id == 0) {
         ui_show_error(ui, "API ERROR", NULL, NULL);
@@ -199,6 +199,8 @@ void app_main(void) {
     nfc_setup();
 
     #ifdef CONFIG_SV_SYS_MODE_SERVER
+        api_setup();
+
         ESP_ERROR_CHECK(app_wifi_init());
 
         // Automatically connect to the first configured Wi-Fi network on boot (non-blocking)

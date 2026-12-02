@@ -212,6 +212,81 @@ static ui_cmd_t handle_menu_button(ui_state_t *ui, button_id_t btn) {
     return cmd;
 }
 
+static void handle_api_result(ui_state_t *ui, const api_result_t *res) {
+    // Ignore stale team info responses from a cancelled or previous NFC scan.
+    if (res->op == API_OP_TEAM_NAME && res->req_id != ui->request.name_req_id) {
+        return;
+    }
+    if (res->op == API_OP_TEAM_BALANCE && res->req_id != ui->request.balance_req_id) {
+        return;
+    }
+
+    ui->request.sending = false;
+
+    if (res->status != API_OK) {
+        char detail[24] = "";
+        if (res->http_code > 0) {
+            snprintf(detail, sizeof(detail), "HTTP %d", res->http_code);
+        }
+
+        const char *title = "API ERROR";
+        const char *msg   = (res->message[0] != '\0') ? res->message : "Neznama chyba";
+
+        switch (res->status) {
+            case API_ERR_NO_WIFI:
+                title = "WIFI ERROR";
+                msg   = "Neni pripojena wifi";
+                break;
+            case API_ERR_HTTP:
+                title = "SERVER ERROR";
+                msg   = "Server neodpovida";
+                break;
+            case API_ERR_HTTP_STATUS:
+                title = "SERVER ERROR";
+                break;
+            case API_ERR_JSON:
+                title = "API ERROR";
+                msg   = "Neplatna odpoved";
+                break;
+            case API_OK:
+                break;
+        }
+
+        ui_show_error(ui, title, msg, detail[0] ? detail : NULL);
+        return;
+    }
+
+    switch (res->op) {
+        case API_OP_TEAM_NAME:
+            strlcpy(ui->request.team_name, res->value, sizeof(ui->request.team_name));
+            ui->dirty = true;
+            break;
+
+        case API_OP_TEAM_BALANCE:
+            strlcpy(ui->request.balance, res->value, sizeof(ui->request.balance));
+            ui->dirty = true;
+            break;
+
+        case API_OP_BUY:
+            if (!res->success) {
+                ui_show_error(ui, "NAKUP ZAMITNUT", "Akce se nezdarila",
+                              res->message[0] ? res->message : NULL);
+            } else {
+                ui_show_toast(ui, "Koupeno", 1500);
+            }
+            break;
+
+        case API_OP_RETURN_LAST:
+            if (!res->success) {
+                ui_show_error(ui, "VRACENI CHYBA", "Nelze vratit akci",
+                              res->message[0] ? res->message : NULL);
+            } else {
+                ui_show_toast(ui, "Akce vracena", 1500);
+            }
+            break;
+    }
+}
+
 ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
     ui_cmd_t cmd = { .type = UI_CMD_NONE, .index = 0, .task = '\0' };
 
@@ -254,14 +329,25 @@ ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
                 break;
             }
 
-            
+                        
 
             if (ui->screen == get_idle_screen(ui)) {
-                memcpy(ui->sys_info.last_rfid, ev->data.nfc.uid, 8);
-                ui->request.selected_task = 'A';
-                ui->request.sending       = false;
-                ui_set_screen(ui, SCREEN_REQUEST);
+                size_t pos = 0;
+                ui->sys_info.last_rfid[0] = '\0';
+                for (uint8_t i = 0; i < ev->data.nfc.uid_len && pos + 2 < sizeof(ui->sys_info.last_rfid); i++) {
+                    pos += (size_t)snprintf(ui->sys_info.last_rfid + pos,
+                                            sizeof(ui->sys_info.last_rfid) - pos,
+                                            "%02X",
+                                            ev->data.nfc.uid[i]);
+                }
 
+                strlcpy(ui->request.team_name, "Nacitam...", sizeof(ui->request.team_name));
+                strlcpy(ui->request.balance,   "...",        sizeof(ui->request.balance));
+                ui->request.selected_task  = 'A';
+                ui->request.sending        = false;
+                ui->request.name_req_id    = api_get_team_name(ui->sys_info.last_rfid);
+                ui->request.balance_req_id = api_get_team_balance(ui->sys_info.last_rfid);
+                ui_set_screen(ui, SCREEN_REQUEST);
             }
             break;
 
@@ -324,7 +410,9 @@ ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
                             }
                             break;
                         case BTN_ESC:
-                            ui->request.sending = false;
+                            ui->request.sending        = false;
+                            ui->request.name_req_id    = 0;
+                            ui->request.balance_req_id = 0;
                             ui_set_screen(ui, get_idle_screen(ui));
                             break;
                         default:
@@ -338,7 +426,7 @@ ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
             break;
 
         case EVT_API_RESULT:
-            // TODO: handle API responses (ev->data.api)
+            handle_api_result(ui, &ev->data.api);
             break;
     }
 

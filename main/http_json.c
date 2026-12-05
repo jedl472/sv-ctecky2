@@ -13,6 +13,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <esp_crt_bundle.h>
 #include <esp_http_client.h>
 #include <esp_log.h>
 
@@ -116,11 +117,12 @@ http_json_resp_t http_json_get(const char *endpoint,
     };
 
     esp_http_client_config_t cfg = {
-        .url           = url,
-        .method        = HTTP_METHOD_GET,
-        .timeout_ms    = HTTP_TIMEOUT_MS,
-        .event_handler = http_event_cb,
-        .user_data     = &rx,
+        .url               = url,
+        .method            = HTTP_METHOD_GET,
+        .timeout_ms        = HTTP_TIMEOUT_MS,
+        .event_handler     = http_event_cb,
+        .user_data         = &rx,
+        .crt_bundle_attach = esp_crt_bundle_attach,
     };
 
     esp_http_client_handle_t client = esp_http_client_init(&cfg);
@@ -219,6 +221,9 @@ bool http_json_server_reachable(int timeout_ms)
         return false;
     }
 
+    ESP_LOGI(TAG, "Checking server reachability: url=%s (host=%s, port=%u, timeout=%dms)",
+             CONFIG_SV_SERVER, host, (unsigned)port, timeout_ms);
+
     struct sockaddr_in dest = {
         .sin_family = AF_INET,
         .sin_port   = htons(port),
@@ -232,7 +237,7 @@ bool http_json_server_reachable(int timeout_ms)
         struct addrinfo *res = NULL;
         int gai_err = getaddrinfo(host, NULL, &hints, &res);
         if (gai_err != 0 || res == NULL) {
-            ESP_LOGW(TAG, "DNS lookup failed for %s (%d)", host, gai_err);
+            ESP_LOGW(TAG, "DNS lookup failed for %s (url=%s): gai_err=%d", host, CONFIG_SV_SERVER, gai_err);
             if (res != NULL) {
                 freeaddrinfo(res);
             }
@@ -242,15 +247,19 @@ bool http_json_server_reachable(int timeout_ms)
         freeaddrinfo(res);
     }
 
+    char ip_str[INET_ADDRSTRLEN] = "unknown";
+    inet_ntop(AF_INET, &dest.sin_addr, ip_str, sizeof(ip_str));
+    ESP_LOGI(TAG, "Testing TCP connection to %s:%u (host=%s)", ip_str, (unsigned)port, host);
+
     int sock = socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
     if (sock < 0) {
-        ESP_LOGW(TAG, "socket() failed: errno %d", errno);
+        ESP_LOGW(TAG, "socket() failed: errno %d (%s)", errno, strerror(errno));
         return false;
     }
 
     int flags = fcntl(sock, F_GETFL, 0);
     if (flags < 0 || fcntl(sock, F_SETFL, flags | O_NONBLOCK) < 0) {
-        ESP_LOGW(TAG, "fcntl(O_NONBLOCK) failed: errno %d", errno);
+        ESP_LOGW(TAG, "fcntl(O_NONBLOCK) failed: errno %d (%s)", errno, strerror(errno));
         close(sock);
         return false;
     }
@@ -270,17 +279,36 @@ bool http_json_server_reachable(int timeout_ms)
         };
 
         int sel = select(sock + 1, NULL, &wfds, NULL, &tv);
-        if (sel > 0 && FD_ISSET(sock, &wfds)) {
+        if (sel == 0) {
+            ESP_LOGW(TAG, "TCP connect to %s:%u (url=%s) timed out after %d ms",
+                     ip_str, (unsigned)port, CONFIG_SV_SERVER, timeout_ms);
+        } else if (sel < 0) {
+            ESP_LOGW(TAG, "select() failed for %s:%u (url=%s): errno %d (%s)",
+                     ip_str, (unsigned)port, CONFIG_SV_SERVER, errno, strerror(errno));
+        } else if (FD_ISSET(sock, &wfds)) {
             int so_err = 0;
             socklen_t so_len = sizeof(so_err);
-            if (getsockopt(sock, SOL_SOCKET, SO_ERROR, &so_err, &so_len) == 0 && so_err == 0) {
-                reachable = true;
+            if (getsockopt(sock, SOL_SOCKET, SO_ERROR, &so_err, &so_len) == 0) {
+                if (so_err == 0) {
+                    reachable = true;
+                } else {
+                    ESP_LOGW(TAG, "TCP connect to %s:%u (url=%s) failed: so_err=%d (%s)",
+                             ip_str, (unsigned)port, CONFIG_SV_SERVER, so_err, strerror(so_err));
+                }
+            } else {
+                ESP_LOGW(TAG, "getsockopt(SO_ERROR) failed for %s:%u (url=%s): errno %d (%s)",
+                         ip_str, (unsigned)port, CONFIG_SV_SERVER, errno, strerror(errno));
             }
         }
+    } else {
+        ESP_LOGW(TAG, "connect() failed immediately for %s:%u (url=%s): errno %d (%s)",
+                 ip_str, (unsigned)port, CONFIG_SV_SERVER, errno, strerror(errno));
     }
 
-    if (!reachable) {
-        ESP_LOGW(TAG, "Server %s:%u unreachable", host, (unsigned)port);
+    if (reachable) {
+        ESP_LOGI(TAG, "Server %s (%s:%u) is reachable", CONFIG_SV_SERVER, ip_str, (unsigned)port);
+    } else {
+        ESP_LOGW(TAG, "Server %s (%s:%u) unreachable", CONFIG_SV_SERVER, ip_str, (unsigned)port);
     }
 
     close(sock);

@@ -268,6 +268,7 @@ void api_setup(void)
 bool api_is_server_running(int timeout_ms)
 {
     if (!app_wifi_is_connected()) {
+        ESP_LOGW(TAG, "Server check failed: Wi-Fi is not connected (CONFIG_SV_SERVER=%s)", CONFIG_SV_SERVER);
         return false;
     }
     return http_json_server_reachable(timeout_ms);

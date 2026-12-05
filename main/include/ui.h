@@ -18,12 +18,22 @@
 typedef enum {
     SCREEN_BOOT,
     SCREEN_IDLE,
+    SCREEN_BUSY,
     SCREEN_ERROR,
     SCREEN_REQUEST,
     SCREEN_MENU,
     SCREEN_SYS_INFO,
     SCREEN_USB_MODE,
 } ui_screen_t;
+
+typedef enum {
+    UI_BUSY_NONE = 0,
+    UI_BUSY_WIFI,
+    UI_BUSY_SERVER_CHECK,
+    UI_BUSY_TEAM_LOAD,
+    UI_BUSY_BUY,
+    UI_BUSY_RETURN_LAST,
+} ui_busy_kind_t;
 
 typedef enum {
     MENU_MAIN,
@@ -75,7 +85,17 @@ typedef struct {
         bool     sending;        // true while buy request is in flight
         uint32_t name_req_id;    // in-flight team_info_name req_id
         uint32_t balance_req_id; // in-flight team_info_balance req_id
+        bool     name_loaded;
+        bool     balance_loaded;
     } request;
+
+    struct {
+        ui_busy_kind_t kind;
+        char           title[20];
+        char           message[32];
+        bool           cancellable;
+        uint32_t       req_id; // active req_id for SERVER_CHECK / BUY / RETURN_LAST
+    } busy;
 
     struct {
         char ip_str[16];
@@ -89,12 +109,15 @@ typedef struct {
         char        message[64];
         char        detail[24];
         ui_screen_t return_to;
+        int64_t     shown_us;
     } error;
 } ui_state_t;
 
 void ui_init(ui_state_t *ui, ui_screen_t initial_screen);
 void ui_set_screen(ui_state_t *ui, ui_screen_t screen);
 void ui_show_toast(ui_state_t *ui, const char *msg, uint32_t timeout_ms);
+void ui_show_busy(ui_state_t *ui, ui_busy_kind_t kind, const char *title,
+                  const char *message, bool cancellable, uint32_t req_id);
 void ui_show_error(ui_state_t *ui, const char *title, const char *message, const char *detail);
 
 ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev);

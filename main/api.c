@@ -160,6 +160,9 @@ static void parse_response(api_result_t *res, const char *body, size_t body_len)
             }
             break;
         }
+
+        case API_OP_CHECK_SERVER:
+            break;
     }
 
     cJSON_Delete(root);
@@ -176,6 +179,17 @@ static void execute_request(const api_req_t *req)
     if (!app_wifi_is_connected()) {
         res.status = API_ERR_NO_WIFI;
         strlcpy(res.message, "WiFi nepripojena", sizeof(res.message));
+        goto post_result;
+    }
+
+    if (req->op == API_OP_CHECK_SERVER) {
+        if (http_json_server_reachable(API_SERVER_CHECK_TIMEOUT_MS)) {
+            res.status  = API_OK;
+            res.success = true;
+        } else {
+            res.status = API_ERR_HTTP;
+            strlcpy(res.message, "Server nedostupny", sizeof(res.message));
+        }
         goto post_result;
     }
 
@@ -226,7 +240,8 @@ static uint32_t enqueue_request(api_op_t op, const char *team_rfid, char uloha)
         return 0;
     }
 
-    if (op != API_OP_RETURN_LAST && (team_rfid == NULL || team_rfid[0] == '\0')) {
+    if (op != API_OP_RETURN_LAST && op != API_OP_CHECK_SERVER &&
+        (team_rfid == NULL || team_rfid[0] == '\0')) {
         ESP_LOGE(TAG, "Missing team_rfid for op %d", op);
         return 0;
     }
@@ -292,4 +307,9 @@ uint32_t api_buy(const char *team_rfid, char uloha)
 uint32_t api_return_last_action(void)
 {
     return enqueue_request(API_OP_RETURN_LAST, NULL, '\0');
+}
+
+uint32_t api_check_server(void)
+{
+    return enqueue_request(API_OP_CHECK_SERVER, NULL, '\0');
 }

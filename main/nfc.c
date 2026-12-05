@@ -108,52 +108,7 @@ void nfc_control_task(void *args) {
       };
       events_post(&app_ev);
 
-
-      err = pn532_in_list_passive_target(&pn532_io);
-      if (err != ESP_OK) {
-        ESP_LOGI(TAG, "Failed to inList passive target");
-        continue;
-      }
-
-      NTAG2XX_MODEL ntag_model = NTAG2XX_UNKNOWN;
-      err = ntag2xx_get_model(&pn532_io, &ntag_model);
-      if (err != ESP_OK)
-        continue;
-
-      int page_max;
-      switch (ntag_model) {
-        case NTAG2XX_NTAG213:
-          page_max = 45;
-          ESP_LOGI(TAG, "found NTAG213 target (or maybe NTAG203)");
-          break;
-
-        case NTAG2XX_NTAG215:
-          page_max = 135;
-          ESP_LOGI(TAG, "found NTAG215 target");
-          break;
-
-        case NTAG2XX_NTAG216:
-          page_max = 231;
-          ESP_LOGI(TAG, "found NTAG216 target");
-          break;
-
-        default:
-          ESP_LOGI(TAG, "Found unknown NTAG target!");
-          continue;
-      }
-
-      for(int page=0; page < page_max; page+=4) {
-        uint8_t buf[16];
-        err = ntag2xx_read_page(&pn532_io, page, buf, 16);
-        if (err == ESP_OK) {
-          ESP_LOG_BUFFER_HEXDUMP(TAG, buf, 16, ESP_LOG_INFO);
-        }
-        else {
-          ESP_LOGI(TAG, "Failed to read page %d", page);
-          break;
-        }
-      }
-      vTaskDelay(1000 / portTICK_PERIOD_MS);
+      vTaskDelay(pdMS_TO_TICKS(1000));
     } else {
       consecutive_errors++;
       ESP_LOGW(TAG, "pn532_read_passive_target_id failed (%s), error count=%d", esp_err_to_name(err), consecutive_errors);

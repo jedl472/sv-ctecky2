@@ -16,6 +16,7 @@ typedef enum {
     API_OP_TEAM_BALANCE, // GET team_info_balance     (device_id, device_key, team_rfid) -> team_balance
     API_OP_BUY,          // GET team_action_buy       (device_id, device_key, team_rfid, uloha) -> success
     API_OP_RETURN_LAST,  // GET team_action_return_last (device_id, device_key) -> success
+    API_OP_CHECK_SERVER, // Non-blocking TCP reachability check for CONFIG_SV_SERVER
 } api_op_t;
 
 typedef enum {
@@ -55,3 +56,4 @@ uint32_t api_get_team_name(const char *team_rfid);
 uint32_t api_get_team_balance(const char *team_rfid);
 uint32_t api_buy(const char *team_rfid, char uloha);
 uint32_t api_return_last_action(void);
+uint32_t api_check_server(void);

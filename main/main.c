@@ -24,50 +24,34 @@ static const char *TAG = "main";
 
 
 void cb_request_return_last(ui_state_t *ui) {
-    if(!(ui->sys_info.connected)) {
-        ui_show_error(ui, "WIFI ERROR", "neni pripojena wifi", NULL);
-        return;
-    }
-
-    if(!API_IS_SERVER_RUNNING()) {
-        ui_show_error(ui, "SERVER ERROR", "server neni dostupny", NULL);
+    if (!(ui->sys_info.connected)) {
+        ui_show_error(ui, "WIFI ERROR", "Neni pripojena wifi", NULL);
         return;
     }
 
     uint32_t req_id = api_return_last_action();
-    
-    if(req_id == 0) {
-        ui_show_error(ui, "API ERROR", NULL, NULL);
+    if (req_id == 0) {
+        ui_show_error(ui, "API ERROR", "Fronta plna", NULL);
         return;
-    } else {
-        ui_show_toast(ui, "Odeslana zadost o vraceni.", 1500);
     }
+
+    ui_show_busy(ui, UI_BUSY_RETURN_LAST, "VRACENI", "Vracim akci...", false, req_id);
 }
 
 void cb_request_buy(ui_state_t *ui, char task) {
     ESP_LOGI(TAG, "invoked buy request for task %c", task);
-    if(!(ui->sys_info.connected)) {
-        ui_show_error(ui, "WIFI ERROR", "neni pripojena wifi", NULL);
+    if (!(ui->sys_info.connected)) {
+        ui_show_error(ui, "WIFI ERROR", "Neni pripojena wifi", NULL);
         return;
     }
 
-    if(!API_IS_SERVER_RUNNING()) {
-        ui_show_error(ui, "SERVER ERROR", "server neni dostupny", NULL);
-        return;
-    }
-    
     uint32_t req_id = api_buy(ui->sys_info.last_rfid, task);
-    
-    if(req_id == 0) {
-        ui_show_error(ui, "API ERROR", NULL, NULL);
+    if (req_id == 0) {
+        ui_show_error(ui, "API ERROR", "Fronta plna", NULL);
         return;
-    } else {
-        char msg[24];
-        ui_set_screen(ui, SCREEN_IDLE);
-        snprintf(msg, sizeof(msg), "Odeslano: %c", task);
-        ui_show_toast(ui, msg, 1500);
     }
-    
+
+    ui_show_busy(ui, UI_BUSY_BUY, "NAKUP", "Odesilam nakup...", false, req_id);
 }
 
 void cb_soft_reboot(ui_state_t *ui) {
@@ -80,22 +64,31 @@ void cb_soft_reboot(ui_state_t *ui) {
 
 void cb_connect_wifi(ui_state_t *ui, uint8_t index) {
     if (wifi_networks == NULL || index >= wifi_network_count) {
-        ui_show_toast(ui, "Invalid WiFi", 2000);
+        ui_show_error(ui, "WIFI ERROR", "Neplatna sit", NULL);
         return;
     }
 
     esp_err_t err = app_wifi_connect(wifi_networks[index].ssid, wifi_networks[index].psk);
     if (err == ESP_OK) {
-        ui_show_toast(ui, "Connecting...", 3000);
+        ui_show_busy(ui, UI_BUSY_WIFI, "WIFI", "Pripojovani WiFi...", true, 0);
     } else {
-        ui_show_toast(ui, "WiFi error", 2000);
+        ui_show_error(ui, "WIFI ERROR", "Nelze pripojit", NULL);
     }
 }
 
 void cb_disconnect_wifi(ui_state_t *ui) {
+    // Clear connected flag before disconnecting so the resulting
+    // EVT_WIFI_DISCONNECTED is treated as an intentional disconnect, not an error.
+    ui->sys_info.connected = false;
+    snprintf(ui->sys_info.ip_str, sizeof(ui->sys_info.ip_str), "0.0.0.0");
+    snprintf(ui->sys_info.gw_str, sizeof(ui->sys_info.gw_str), "0.0.0.0");
+    ui->dirty = true;
+
     esp_err_t err = app_wifi_disconnect();
     if (err != ESP_OK) {
         ui_show_toast(ui, "WiFi error", 2000);
+    } else if (!ui->toast.active) {
+        ui_show_toast(ui, "WiFi odpojena", 1500);
     }
 }
 
@@ -128,6 +121,13 @@ void server_device_task(void *args) {
 
     ui_state_t ui;
     ui_init(&ui, SCREEN_IDLE);
+
+    // Automatically connect to the first configured Wi-Fi network on boot
+    // using the cancellable SCREEN_BUSY flow.
+    if (wifi_network_count > 0 && wifi_networks != NULL) {
+        cb_connect_wifi(&ui, 0);
+    }
+
     ui_render(&ui);
     ui.dirty = false;
 
@@ -136,15 +136,11 @@ void server_device_task(void *args) {
     while (true) {
         TickType_t wait = ui_next_timeout_ticks(&ui);
 
+        // Process one event per render cycle so screen transitions (e.g. SCREEN_BUSY,
+        // SCREEN_ERROR) are always displayed before handling subsequent queued events.
         if (events_receive(&ev, wait)) {
             ui_cmd_t cmd = ui_handle_event(&ui, &ev);
             handle_ui_cmd(&ui, cmd);
-
-            // hadnle accumulated events before ui_render
-            while (events_receive(&ev, 0)) {
-                cmd = ui_handle_event(&ui, &ev);
-                handle_ui_cmd(&ui, cmd);
-            }
         }
 
         ui_check_timers(&ui);
@@ -202,11 +198,6 @@ void app_main(void) {
         api_setup();
 
         ESP_ERROR_CHECK(app_wifi_init());
-
-        // Automatically connect to the first configured Wi-Fi network on boot (non-blocking)
-        if (wifi_network_count > 0 && wifi_networks != NULL) {
-            app_wifi_connect(wifi_networks[0].ssid, wifi_networks[0].psk);
-        }
 
         xTaskCreate(server_device_task, "server_device_task", 4096, NULL, 2, NULL);
 

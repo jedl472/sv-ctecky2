@@ -246,7 +246,7 @@ static void draw_sys_info(u8g2_t *u8g2, const ui_state_t *ui) {
 
     u8g2_DrawStr(u8g2, 20, 25, ui->sys_info.ip_str);
     u8g2_DrawStr(u8g2, 20, 35, ui->sys_info.gw_str);
-    u8g2_DrawStr(u8g2, 0, 60, "<server>");
+    draw_truncated_str(u8g2, 0, 60, 128, CONFIG_SV_SERVER);
 }
 
 static void draw_wrapped_centered(u8g2_t *u8g2, int y, int line_h, int max_w, int max_lines, const char *text) {
@@ -324,6 +324,28 @@ static void draw_wrapped_centered(u8g2_t *u8g2, int y, int line_h, int max_w, in
     }
 }
 
+static void draw_busy(u8g2_t *u8g2, const ui_state_t *ui) {
+    // Inverted header bar with operation title.
+    u8g2_DrawBox(u8g2, 0, 0, 128, 13);
+    u8g2_SetDrawColor(u8g2, 0);
+    u8g2_SetFont(u8g2, u8g2_font_6x10_tf);
+    int title_w = (int)u8g2_GetStrWidth(u8g2, ui->busy.title);
+    int title_x = (title_w <= 122) ? ((128 - title_w) / 2) : 3;
+    draw_truncated_str(u8g2, title_x, 10, 122, ui->busy.title);
+    u8g2_SetDrawColor(u8g2, 1);
+
+    // Centered status message.
+    u8g2_SetFont(u8g2, u8g2_font_6x10_tf);
+    draw_wrapped_centered(u8g2, 32, 11, 120, 2, ui->busy.message);
+
+    // Footer divider and hint.
+    u8g2_DrawHLine(u8g2, 16, 52, 96);
+    u8g2_SetFont(u8g2, u8g2_font_5x8_tf);
+    const char *hint = ui->busy.cancellable ? "ESC: Zrusit" : "Cekejte prosim...";
+    int hint_x = (128 - (int)u8g2_GetStrWidth(u8g2, hint)) / 2;
+    u8g2_DrawStr(u8g2, hint_x, 62, hint);
+}
+
 static void draw_error(u8g2_t *u8g2, const ui_state_t *ui) {
     // Inverted header bar with vector warning triangle and title.
     u8g2_DrawBox(u8g2, 0, 0, 128, 15);
@@ -378,6 +400,7 @@ void ui_render(const ui_state_t *ui) {
     switch (ui->screen) {
         case SCREEN_BOOT:     draw_boot(u8g2);          break;
         case SCREEN_IDLE:     draw_idle(u8g2, ui);      break;
+        case SCREEN_BUSY:     draw_busy(u8g2, ui);      break;
         case SCREEN_REQUEST:  draw_request(u8g2, ui);   break;
         case SCREEN_MENU:     draw_menu(u8g2, ui);      break;
         case SCREEN_SYS_INFO: draw_sys_info(u8g2, ui);  break;
@@ -385,7 +408,7 @@ void ui_render(const ui_state_t *ui) {
         case SCREEN_ERROR:    draw_error(u8g2, ui);     break;
     }
 
-    if (ui->toast.active) {
+    if (ui->toast.active && ui->screen != SCREEN_ERROR && ui->screen != SCREEN_BUSY) {
         draw_toast_overlay(u8g2, ui->toast.text);
     }
 

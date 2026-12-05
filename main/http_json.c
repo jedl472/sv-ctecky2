@@ -21,7 +21,7 @@
 
 static const char *TAG = "http_json";
 
-#define HTTP_TIMEOUT_MS 5000
+#define HTTP_TIMEOUT_MS 3000
 #define HTTP_URL_MAX    192
 
 typedef struct {

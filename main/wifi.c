@@ -33,8 +33,9 @@ static esp_event_handler_instance_t s_wifi_event_handler = NULL;
 // Internal STA connection state machine flags (non-blocking).
 static bool s_sta_started             = false; // true after WIFI_EVENT_STA_START
 static bool s_is_connected            = false; // true while associated with an AP
+static bool s_has_ip                  = false; // true while holding a valid IPv4 lease
 static bool s_is_connecting           = false; // true while a connect attempt is in flight
-static bool s_auto_reconnect          = false; // false on manual disconnect -> stops retries
+static bool s_auto_reconnect          = false; // true only during active connect (SCREEN_BUSY)
 static bool s_reconnect_on_disconnect = false; // true when switching to a different AP
 static int  s_retry_count             = 0;
 
@@ -159,6 +160,10 @@ static void ip_event_cb(void *arg, esp_event_base_t event_base, int32_t event_id
 
             portENTER_CRITICAL(&s_wifi_lock);
             ip_info = event_ip->ip_info;
+            s_has_ip = true;
+            // Connection succeeded; disable automatic background reconnects
+            // so future drops are handled explicitly without background retries.
+            s_auto_reconnect = false;
             s_retry_count = 0;
             portEXIT_CRITICAL(&s_wifi_lock);
 
@@ -176,6 +181,7 @@ static void ip_event_cb(void *arg, esp_event_base_t event_base, int32_t event_id
         case IP_EVENT_STA_LOST_IP:
             ESP_LOGW(TAG, "Lost IP address");
             portENTER_CRITICAL(&s_wifi_lock);
+            s_has_ip = false;
             memset(&ip_info, 0, sizeof(ip_info));
             bool will_retry = s_auto_reconnect;
             portEXIT_CRITICAL(&s_wifi_lock);
@@ -225,6 +231,7 @@ static void wifi_event_cb(void *arg, esp_event_base_t event_base, int32_t event_
             portENTER_CRITICAL(&s_wifi_lock);
             s_sta_started = false;
             s_is_connected = false;
+            s_has_ip = false;
             s_is_connecting = false;
             s_reconnect_on_disconnect = false;
             memset(&ip_info, 0, sizeof(ip_info));
@@ -250,6 +257,7 @@ static void wifi_event_cb(void *arg, esp_event_base_t event_base, int32_t event_
 
             portENTER_CRITICAL(&s_wifi_lock);
             s_is_connected  = false;
+            s_has_ip        = false;
             s_is_connecting = false;
             memset(&ip_info, 0, sizeof(ip_info));
 
@@ -464,7 +472,7 @@ esp_err_t app_wifi_disconnect(void)
 bool app_wifi_is_connected(void)
 {
     portENTER_CRITICAL(&s_wifi_lock);
-    bool connected = s_is_connected;
+    bool connected = s_is_connected && s_has_ip;
     portEXIT_CRITICAL(&s_wifi_lock);
     return connected;
 }

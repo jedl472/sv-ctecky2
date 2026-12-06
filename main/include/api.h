@@ -14,7 +14,7 @@
 typedef enum {
     API_OP_TEAM_NAME,    // GET team_info_name        (device_id, device_key, team_rfid) -> team_name
     API_OP_TEAM_BALANCE, // GET team_info_balance     (device_id, device_key, team_rfid) -> team_balance
-    API_OP_BUY,          // GET team_action_buy       (device_id, device_key, team_rfid, uloha) -> success
+    API_OP_BUY,          // GET team_action_buy       (device_id, device_key, team_rfid, ulohy_A/B/C) -> success
     API_OP_RETURN_LAST,  // GET team_action_return_last (device_id, device_key) -> success
     API_OP_CHECK_SERVER, // Non-blocking TCP reachability check for CONFIG_SV_SERVER
 } api_op_t;
@@ -35,15 +35,15 @@ typedef struct {
     int          http_code;
     int32_t      balance;     // Parsed integer balance (valid for API_OP_TEAM_BALANCE)
     bool         success;     // Parsed boolean result (valid for API_OP_BUY, API_OP_RETURN_LAST)
-    char         value[24];   // Team name or formatted balance string for UI
+    char         value[40];   // Team name (UTF-8) or formatted balance string for UI
     char         message[32]; // Short status/error text suitable for a UI toast
 } api_result_t;
 
 // Creates the request queue and starts the background API worker task.
 void api_setup(void);
 
-// Default timeout (ms) for ad-hoc server reachability checks.
-#define API_SERVER_CHECK_TIMEOUT_MS 1000
+// Default timeout (ms) for server reachability check (includes HTTPS TLS handshake).
+#define API_SERVER_CHECK_TIMEOUT_MS 4000
 
 // Synchronously checks whether Wi-Fi is up and CONFIG_SV_SERVER accepts TCP connections.
 bool api_is_server_running(int timeout_ms);
@@ -54,6 +54,6 @@ bool api_is_server_running(int timeout_ms);
 // Non-blocking request helpers. Return a non-zero req_id on success, or 0 on failure/full queue.
 uint32_t api_get_team_name(const char *team_rfid);
 uint32_t api_get_team_balance(const char *team_rfid);
-uint32_t api_buy(const char *team_rfid, char uloha);
+uint32_t api_buy(const char *team_rfid, uint8_t ulohy_a, uint8_t ulohy_b, uint8_t ulohy_c);
 uint32_t api_return_last_action(void);
 uint32_t api_check_server(void);

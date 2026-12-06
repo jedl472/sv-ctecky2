@@ -14,6 +14,7 @@
 
 #define UI_MENU_MAX_DEPTH    4
 #define UI_MENU_VISIBLE_ROWS 4
+#define UI_BUY_BUF_MAX       16
 
 typedef enum {
     SCREEN_BOOT,
@@ -53,7 +54,6 @@ typedef enum {
 typedef struct {
     ui_cmd_type_t type;
     uint8_t       index;
-    char          task; // 'A', 'B', or 'C' for UI_CMD_BUY
     char          rfid[7];
 } ui_cmd_t;
 
@@ -79,12 +79,12 @@ typedef struct {
     uint8_t         menu_depth;
 
     struct {
-        char     team_name[24];
+        char     team_name[40];
         char     balance[16];
-        char     selected_task;  // 'A', 'B', or 'C'
-        bool     sending;        // true while buy request is in flight
-        uint32_t name_req_id;    // in-flight team_info_name req_id
-        uint32_t balance_req_id; // in-flight team_info_balance req_id
+        char     tasks[UI_BUY_BUF_MAX]; // ordered buffer of 'A', 'B', 'C'
+        uint8_t  task_count;            // number of queued tasks
+        uint32_t name_req_id;           // in-flight team_info_name req_id
+        uint32_t balance_req_id;        // in-flight team_info_balance req_id
         bool     name_loaded;
         bool     balance_loaded;
     } request;

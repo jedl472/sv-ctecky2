@@ -81,6 +81,12 @@ def make_handler(state: MockState):
                 return None
             return data
 
+        def do_HEAD(self) -> None:
+            print(f"-> HEAD {self.path} (from {self.client_address[0]})")
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
         def do_GET(self) -> None:
             path = self.path.split("?", 1)[0].rstrip("/")
             print(f"-> GET {path} (from {self.client_address[0]})")
@@ -121,24 +127,33 @@ def make_handler(state: MockState):
 
                 elif path == "/team_action_buy":
                     rfid = body.get("team_rfid")
-                    uloha = body.get("uloha")
                     if not isinstance(rfid, str) or not rfid:
                         self._send_json(400, {"error": "Missing team_rfid"})
                         return
-                    if not isinstance(uloha, str) or len(uloha) != 1:
-                        self._send_json(400, {"error": "Missing or invalid uloha"})
+
+                    counts = {}
+                    for letter in ("A", "B", "C"):
+                        val = body.get(f"ulohy_{letter}", 0)
+                        if not isinstance(val, int) or isinstance(val, bool) or val < 0:
+                            self._send_json(400, {"error": f"Invalid ulohy_{letter}"})
+                            return
+                        counts[letter] = val
+
+                    if sum(counts.values()) == 0:
+                        self._send_json(400, {"error": "At least one uloha count must be > 0"})
                         return
 
                     team = state.get_or_create_team(rfid)
-                    price = TASK_PRICES.get(uloha.upper())
-                    if price is None or team["balance"] < price:
-                        print(f"  [buy] Rejected: uloha={uloha!r}, price={price}, balance={team['balance']}")
+                    total_price = sum(TASK_PRICES[k] * v for k, v in counts.items())
+                    desc = " ".join(f"{k}:{v}" for k, v in counts.items() if v > 0)
+                    if team["balance"] < total_price:
+                        print(f"  [buy] Rejected: {desc}, total={total_price}, balance={team['balance']}")
                         self._send_json(200, {"success": False})
                         return
 
-                    team["balance"] -= price
-                    state.history.setdefault(device_id, []).append((rfid, uloha.upper(), price))
-                    print(f"  [buy] {team['name']} bought {uloha.upper()} (-{price}) -> balance={team['balance']}")
+                    team["balance"] -= total_price
+                    state.history.setdefault(device_id, []).append((rfid, desc, total_price))
+                    print(f"  [buy] {team['name']} bought {desc} (-{total_price}) -> balance={team['balance']}")
                     self._send_json(200, {"success": True})
 
                 elif path == "/team_action_return_last":

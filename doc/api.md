@@ -1,55 +1,63 @@
 U každého requestu se posílá v body json, se všemi informacemi, a zpět se vrací také json.
-Každý typ requestu má vlastní endpoint (na serveru CONFIG_SV_SERVER).
+Každý typ requestu má vlastní endpoint (na serveru CONFIG\_SV\_SERVER).
 Všehcny requesty jsou GET.
-S každým requestem se posílá device_key (CONFIG_SV_KEY), což je "zabezpečení".
+S každým requestem se posílá device\_key (CONFIG\_SV\_KEY), což je "zabezpečení".
+
 
 
 Typy requestů:
 
- - Nazev tymu - čtečka očekává, že se pošle zpět string s názvem týmu
-    endpoint: ./team_info_name
-    json co se odesílá: {   
-                            device_id:      int
-                            device_key:     string
-                            team_rfid:      string
-                        }
-    json co se vraci:   {
-                            team_name:      string
-                        }
+* Nazev tymu - čtečka očekává, že se pošle zpět string s názvem týmu
+endpoint: ./team\_info\_name
+json co se odesílá: {  
+device\_id:      int
+device\_key:     string
+team\_rfid:      string
+}
+json co se vraci:   {
+team\_name:      string
+}
 
 
 
- - Penize tymu
-    endpoint: ./team_info_balance
-    json co se odesílá: {   
-                            device_id:      int
-                            device_key:     string
-                            team_rfid:      string
-                        }
-    json co se vraci:   {
-                            team_balance:   int
-                        }
+* Penize tymu
+endpoint: ./team\_info\_balance
+json co se odesílá: {  
+device\_id:      int
+device\_key:     string
+team\_rfid:      string
+}
+json co se vraci:   {
+team\_balance:   int
+}
 
 
- - Tym kupuje ulohu
-    endpoint ./team_action_buy
-    json co se odesílá: {   
-                            device_id:      int
-                            device_key:     string
-                            team_rfid:      string
-                            uloha:          char        // 'A' pro ulohu A, atd..
-                        }
-    json co se vraci:   {
-                            success:        bool
-                        }
+
+* Tym kupuje ulohy
+endpoint ./team\_action\_buy
+json co se odesílá: {  
+device\_id:      int
+device\_key:     string
+team\_rfid:      string
+ulohy\_A:        int        // ulohy\_a pro počet koupenych uloh typu A, atd...
+ulohy\_B:	   int
+
+&#x20;  ulohy\_C:	   int
+
+&#x20;  }
+   json co se vraci:   {
+   success:        bool	      // asi nejdulezitejsi je vrátit false pokud nemá tym dost penez
+   }
 
 
- - Vratit posledni akci
-    endpoint ./team_action_return_last
-    json co se odesílá: {   
-                            device_id:      int
-                            device_key:     string
-                        }
-    json co se vraci:   {
-                            success:        bool
-                        }
+
+* Vratit posledni akci
+endpoint ./team\_action\_return\_last
+json co se odesílá: {  
+device\_id:      int
+device\_key:     string
+}
+json co se vraci:   {
+success:        bool
+}
+

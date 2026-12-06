@@ -27,7 +27,9 @@ static const char *TAG = "api";
 #define API_JSON_DEVICE_ID  "device_id"
 #define API_JSON_DEVICE_KEY "device_key"
 #define API_JSON_TEAM_RFID  "team_rfid"
-#define API_JSON_ULOHA      "uloha"
+#define API_JSON_ULOHY_A    "ulohy_A"
+#define API_JSON_ULOHY_B    "ulohy_B"
+#define API_JSON_ULOHY_C    "ulohy_C"
 
 // JSON field names expected in server responses.
 #define API_RESP_TEAM_NAME    "team_name"
@@ -47,7 +49,9 @@ typedef struct {
     uint32_t req_id;
     api_op_t op;
     char     team_rfid[API_TEAM_RFID_MAX_LEN];
-    char     uloha;
+    uint8_t  ulohy_a;
+    uint8_t  ulohy_b;
+    uint8_t  ulohy_c;
 } api_req_t;
 
 static QueueHandle_t s_req_queue   = NULL;
@@ -74,8 +78,9 @@ static char *build_request_json(const api_req_t *req)
     }
 
     if (req->op == API_OP_BUY) {
-        char uloha_str[2] = { req->uloha, '\0' };
-        cJSON_AddStringToObject(root, API_JSON_ULOHA, uloha_str);
+        cJSON_AddNumberToObject(root, API_JSON_ULOHY_A, req->ulohy_a);
+        cJSON_AddNumberToObject(root, API_JSON_ULOHY_B, req->ulohy_b);
+        cJSON_AddNumberToObject(root, API_JSON_ULOHY_C, req->ulohy_c);
     }
 
     char *json_str = cJSON_PrintUnformatted(root);
@@ -177,6 +182,7 @@ static void execute_request(const api_req_t *req)
     };
 
     if (!app_wifi_is_connected()) {
+        http_json_close();
         res.status = API_ERR_NO_WIFI;
         strlcpy(res.message, "WiFi nepripojena", sizeof(res.message));
         goto post_result;
@@ -200,6 +206,7 @@ static void execute_request(const api_req_t *req)
         goto post_result;
     }
 
+    ESP_LOGI(TAG, "TX [%s]: %s", k_endpoints[req->op], body);
     http_json_resp_t http = http_json_get(k_endpoints[req->op], body, s_resp_buf, sizeof(s_resp_buf));
     free(body);
 
@@ -209,6 +216,7 @@ static void execute_request(const api_req_t *req)
         goto post_result;
     }
 
+    ESP_LOGI(TAG, "RX [%s] HTTP %d: %.*s", k_endpoints[req->op], http.status_code, (int)http.body_len, s_resp_buf);
     res.http_code = http.status_code;
     parse_response(&res, s_resp_buf, http.body_len);
 
@@ -233,7 +241,8 @@ static void api_task(void *arg)
     }
 }
 
-static uint32_t enqueue_request(api_op_t op, const char *team_rfid, char uloha)
+static uint32_t enqueue_request(api_op_t op, const char *team_rfid,
+                                uint8_t ulohy_a, uint8_t ulohy_b, uint8_t ulohy_c)
 {
     if (s_req_queue == NULL) {
         ESP_LOGE(TAG, "api_setup() has not been called");
@@ -246,8 +255,8 @@ static uint32_t enqueue_request(api_op_t op, const char *team_rfid, char uloha)
         return 0;
     }
 
-    if (op == API_OP_BUY && uloha == '\0') {
-        ESP_LOGE(TAG, "Missing uloha for API_OP_BUY");
+    if (op == API_OP_BUY && ulohy_a == 0 && ulohy_b == 0 && ulohy_c == 0) {
+        ESP_LOGE(TAG, "Empty ulohy counts for API_OP_BUY");
         return 0;
     }
 
@@ -257,9 +266,11 @@ static uint32_t enqueue_request(api_op_t op, const char *team_rfid, char uloha)
     }
 
     api_req_t req = {
-        .req_id = id,
-        .op     = op,
-        .uloha  = uloha,
+        .req_id  = id,
+        .op      = op,
+        .ulohy_a = ulohy_a,
+        .ulohy_b = ulohy_b,
+        .ulohy_c = ulohy_c,
     };
     if (team_rfid != NULL) {
         strlcpy(req.team_rfid, team_rfid, sizeof(req.team_rfid));
@@ -291,25 +302,25 @@ bool api_is_server_running(int timeout_ms)
 
 uint32_t api_get_team_name(const char *team_rfid)
 {
-    return enqueue_request(API_OP_TEAM_NAME, team_rfid, '\0');
+    return enqueue_request(API_OP_TEAM_NAME, team_rfid, 0, 0, 0);
 }
 
 uint32_t api_get_team_balance(const char *team_rfid)
 {
-    return enqueue_request(API_OP_TEAM_BALANCE, team_rfid, '\0');
+    return enqueue_request(API_OP_TEAM_BALANCE, team_rfid, 0, 0, 0);
 }
 
-uint32_t api_buy(const char *team_rfid, char uloha)
+uint32_t api_buy(const char *team_rfid, uint8_t ulohy_a, uint8_t ulohy_b, uint8_t ulohy_c)
 {
-    return enqueue_request(API_OP_BUY, team_rfid, uloha);
+    return enqueue_request(API_OP_BUY, team_rfid, ulohy_a, ulohy_b, ulohy_c);
 }
 
 uint32_t api_return_last_action(void)
 {
-    return enqueue_request(API_OP_RETURN_LAST, NULL, '\0');
+    return enqueue_request(API_OP_RETURN_LAST, NULL, 0, 0, 0);
 }
 
 uint32_t api_check_server(void)
 {
-    return enqueue_request(API_OP_CHECK_SERVER, NULL, '\0');
+    return enqueue_request(API_OP_CHECK_SERVER, NULL, 0, 0, 0);
 }

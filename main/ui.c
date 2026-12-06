@@ -117,8 +117,7 @@ void ui_init(ui_state_t *ui, ui_screen_t initial_screen) {
 
     snprintf(ui->request.team_name, sizeof(ui->request.team_name), "Tym");
     snprintf(ui->request.balance,   sizeof(ui->request.balance),   "---");
-    ui->request.selected_task = 'A';
-    ui->request.sending       = false;
+    ui->request.task_count = 0;
 
     snprintf(ui->sys_info.ip_str, sizeof(ui->sys_info.ip_str), "0.0.0.0");
     snprintf(ui->sys_info.gw_str, sizeof(ui->sys_info.gw_str), "0.0.0.0");
@@ -176,7 +175,7 @@ void ui_show_error(ui_state_t *ui, const char *title, const char *message, const
 }
 
 static ui_cmd_t handle_menu_button(ui_state_t *ui, button_id_t btn) {
-    ui_cmd_t cmd = { .type = UI_CMD_NONE, .index = 0, .task = '\0' };
+    ui_cmd_t cmd = { .type = UI_CMD_NONE, .index = 0 };
 
     if (ui->menu_depth == 0) {
         ui->screen = SCREEN_IDLE;
@@ -289,11 +288,12 @@ static void handle_api_result(ui_state_t *ui, const api_result_t *res) {
             break;
     }
 
-    ui->request.sending = false;
-
     if (res->status != API_OK) {
         ui->request.name_req_id    = 0;
         ui->request.balance_req_id = 0;
+        if (res->op == API_OP_BUY) {
+            ui->request.task_count = 0;
+        }
 
         char detail[24] = "";
         if (res->http_code > 0) {
@@ -354,7 +354,9 @@ static void handle_api_result(ui_state_t *ui, const api_result_t *res) {
             }
             break;
 
-        case API_OP_BUY:
+        case API_OP_BUY: {
+            uint8_t total = ui->request.task_count;
+            ui->request.task_count = 0;
             clear_busy(ui);
             if (!res->success) {
                 ui_set_screen(ui, SCREEN_IDLE);
@@ -362,9 +364,16 @@ static void handle_api_result(ui_state_t *ui, const api_result_t *res) {
                               res->message[0] ? res->message : NULL);
             } else {
                 ui_set_screen(ui, SCREEN_IDLE);
-                ui_show_toast(ui, "Koupeno", 1500);
+                if (total > 1) {
+                    char toast[24];
+                    snprintf(toast, sizeof(toast), "Koupeno (%u)", (unsigned)total);
+                    ui_show_toast(ui, toast, 1500);
+                } else {
+                    ui_show_toast(ui, "Koupeno", 1500);
+                }
             }
             break;
+        }
 
         case API_OP_RETURN_LAST:
             clear_busy(ui);
@@ -381,7 +390,7 @@ static void handle_api_result(ui_state_t *ui, const api_result_t *res) {
 }
 
 ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
-    ui_cmd_t cmd = { .type = UI_CMD_NONE, .index = 0, .task = '\0' };
+    ui_cmd_t cmd = { .type = UI_CMD_NONE, .index = 0 };
 
     switch (ev->type) {
         case EVT_WIFI_CONNECTED:
@@ -418,12 +427,14 @@ ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
                         ui_show_error(ui, "WIFI ERROR", "Pripojeni selhalo", NULL);
                     }
                 } else {
+                    ui->request.task_count     = 0;
                     ui->request.name_req_id    = 0;
                     ui->request.balance_req_id = 0;
                     ui_show_error(ui, "WIFI ERROR", "WiFi odpojena", NULL);
                 }
             } else {
                 if (ui->screen == SCREEN_REQUEST) {
+                    ui->request.task_count     = 0;
                     ui->request.name_req_id    = 0;
                     ui->request.balance_req_id = 0;
                     ui_set_screen(ui, SCREEN_IDLE);
@@ -458,8 +469,7 @@ ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
 
                 strlcpy(ui->request.team_name, "Nacitam...", sizeof(ui->request.team_name));
                 strlcpy(ui->request.balance,   "...",        sizeof(ui->request.balance));
-                ui->request.selected_task  = 'A';
-                ui->request.sending        = false;
+                ui->request.task_count     = 0;
                 ui->request.name_loaded    = false;
                 ui->request.balance_loaded = false;
                 ui->request.name_req_id    = api_get_team_name(ui->sys_info.last_rfid);
@@ -527,31 +537,36 @@ ui_cmd_t ui_handle_event(ui_state_t *ui, const app_event_t *ev) {
                 case SCREEN_REQUEST:
                     switch (ev->data.btn.id) {
                         case BTN_LEFT:
-                            if (!ui->request.sending && ui->request.selected_task != 'A') {
-                                ui->request.selected_task = 'A';
+                            if (ui->request.task_count < UI_BUY_BUF_MAX) {
+                                ui->request.tasks[ui->request.task_count++] = 'A';
                                 ui->dirty = true;
                             }
                             break;
                         case BTN_UP:
-                            if (!ui->request.sending && ui->request.selected_task != 'B') {
-                                ui->request.selected_task = 'B';
+                            if (ui->request.task_count < UI_BUY_BUF_MAX) {
+                                ui->request.tasks[ui->request.task_count++] = 'B';
                                 ui->dirty = true;
                             }
                             break;
                         case BTN_RIGHT:
-                            if (!ui->request.sending && ui->request.selected_task != 'C') {
-                                ui->request.selected_task = 'C';
+                            if (ui->request.task_count < UI_BUY_BUF_MAX) {
+                                ui->request.tasks[ui->request.task_count++] = 'C';
+                                ui->dirty = true;
+                            }
+                            break;
+                        case BTN_DOWN:
+                            if (ui->request.task_count > 0) {
+                                ui->request.task_count--;
                                 ui->dirty = true;
                             }
                             break;
                         case BTN_ENT:
-                            if (!ui->request.sending) {
+                            if (ui->request.task_count > 0) {
                                 cmd.type = UI_CMD_BUY;
-                                cmd.task = ui->request.selected_task;
                             }
                             break;
                         case BTN_ESC:
-                            ui->request.sending        = false;
+                            ui->request.task_count     = 0;
                             ui->request.name_req_id    = 0;
                             ui->request.balance_req_id = 0;
                             ui_set_screen(ui, SCREEN_IDLE);

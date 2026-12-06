@@ -61,21 +61,36 @@ static void draw_truncated_str(u8g2_t *u8g2, int x, int y, int max_w, const char
     if (max_w <= 0 || str == NULL) {
         return;
     }
-    if ((int)u8g2_GetStrWidth(u8g2, str) <= max_w) {
-        u8g2_DrawStr(u8g2, x, y, str);
+    if ((int)u8g2_GetUTF8Width(u8g2, str) <= max_w) {
+        u8g2_DrawUTF8(u8g2, x, y, str);
         return;
     }
 
-    char buf[32];
-    strlcpy(buf, str, sizeof(buf) - 2);
+    char buf[48];
+    size_t src_len = strlcpy(buf, str, sizeof(buf) - 2);
     size_t len = strlen(buf);
+
+    // Only strip a trailing partial UTF-8 sequence if strlcpy truncated the input.
+    if (src_len >= sizeof(buf) - 2) {
+        while (len > 0 && ((uint8_t)buf[len - 1] & 0xC0) == 0x80) {
+            len--;
+        }
+        if (len > 0 && ((uint8_t)buf[len - 1] & 0x80) != 0) {
+            len--;
+        }
+    }
+
     while (len > 0) {
+        // Step back one full UTF-8 codepoint.
         len--;
+        while (len > 0 && ((uint8_t)buf[len] & 0xC0) == 0x80) {
+            len--;
+        }
         buf[len]     = '.';
         buf[len + 1] = '.';
         buf[len + 2] = '\0';
-        if ((int)u8g2_GetStrWidth(u8g2, buf) <= max_w) {
-            u8g2_DrawStr(u8g2, x, y, buf);
+        if ((int)u8g2_GetUTF8Width(u8g2, buf) <= max_w) {
+            u8g2_DrawUTF8(u8g2, x, y, buf);
             return;
         }
     }
@@ -85,76 +100,126 @@ static void draw_request(u8g2_t *u8g2, const ui_state_t *ui) {
     // Compact inverted header: team name on the left, balance right-aligned.
     u8g2_DrawBox(u8g2, 0, 0, 128, 14);
     u8g2_SetDrawColor(u8g2, 0);
-    u8g2_SetFont(u8g2, u8g2_font_6x10_tf);
+    u8g2_SetFont(u8g2, u8g2_font_6x12_te);
 
-    int bal_w = (int)u8g2_GetStrWidth(u8g2, ui->request.balance);
+    int bal_w = (int)u8g2_GetUTF8Width(u8g2, ui->request.balance);
     int bal_x = 128 - 3 - bal_w;
     if (bal_x < 40) {
         bal_x = 40;
     }
-    u8g2_DrawStr(u8g2, bal_x, 10, ui->request.balance);
-    draw_truncated_str(u8g2, 3, 10, bal_x - 3 - 4, ui->request.team_name);
+    u8g2_DrawUTF8(u8g2, bal_x, 11, ui->request.balance);
+    draw_truncated_str(u8g2, 3, 11, bal_x - 3 - 4, ui->request.team_name);
     u8g2_SetDrawColor(u8g2, 1);
 
-    // Centered caption above the segmented bar.
-    u8g2_SetFont(u8g2, u8g2_font_5x8_tf);
-    const char *caption = "Koupit ulohu";
-    int cap_x = (128 - (int)u8g2_GetStrWidth(u8g2, caption)) / 2;
-    u8g2_DrawStr(u8g2, cap_x, 24, caption);
+    // Count queued items per category (A / B / C).
+    uint8_t counts[3] = { 0, 0, 0 };
+    for (uint8_t i = 0; i < ui->request.task_count; i++) {
+        if (ui->request.tasks[i] == 'A') {
+            counts[0]++;
+        } else if (ui->request.tasks[i] == 'B') {
+            counts[1]++;
+        } else if (ui->request.tasks[i] == 'C') {
+            counts[2]++;
+        }
+    }
 
-    // Joined 3-segment rounded pill bar for A / B / C.
-    const int bar_x = 10;
-    const int bar_y = 28;
-    const int bar_w = 108;
-    const int bar_h = 21;
-    const int seg_w = 36;
+    // 3-segment counts bar: A:x | B:y | C:z
+    const int bar_x = 4;
+    const int bar_y = 16;
+    const int bar_w = 120;
+    const int bar_h = 14;
+    const int seg_w = 40;
 
-    u8g2_DrawRFrame(u8g2, bar_x, bar_y, bar_w, bar_h, 3);
+    u8g2_DrawRFrame(u8g2, bar_x, bar_y, bar_w, bar_h, 2);
     u8g2_DrawVLine(u8g2, bar_x + seg_w, bar_y, bar_h);
     u8g2_DrawVLine(u8g2, bar_x + seg_w * 2, bar_y, bar_h);
 
-    int selected_idx = 0;
-    if (ui->request.selected_task == 'B') {
-        selected_idx = 1;
-    } else if (ui->request.selected_task == 'C') {
-        selected_idx = 2;
-    }
-
-    if (selected_idx == 0) {
-        u8g2_DrawRBox(u8g2, bar_x, bar_y, seg_w, bar_h, 3);
-        u8g2_DrawBox(u8g2, bar_x + seg_w - 3, bar_y, 4, bar_h);
-    } else if (selected_idx == 1) {
-        u8g2_DrawBox(u8g2, bar_x + seg_w, bar_y, seg_w + 1, bar_h);
-    } else {
-        u8g2_DrawRBox(u8g2, bar_x + seg_w * 2, bar_y, seg_w, bar_h, 3);
-        u8g2_DrawBox(u8g2, bar_x + seg_w * 2, bar_y, 3, bar_h);
-    }
-
-    u8g2_SetFont(u8g2, u8g2_font_helvB12_tf);
-    int text_y = bar_y + (bar_h + u8g2_GetAscent(u8g2)) / 2;
-    static const char *const labels[3] = { "A", "B", "C" };
+    u8g2_SetFont(u8g2, u8g2_font_6x10_tf);
+    static const char labels[3] = { 'A', 'B', 'C' };
     for (int i = 0; i < 3; i++) {
-        u8g2_SetDrawColor(u8g2, (i == selected_idx) ? 0 : 1);
-        int label_w = (int)u8g2_GetStrWidth(u8g2, labels[i]);
-        int label_x = bar_x + i * seg_w + (seg_w - label_w) / 2;
-        u8g2_DrawStr(u8g2, label_x, text_y, labels[i]);
+        u8g2_SetDrawColor(u8g2, 1);
+        if (counts[i] > 0) {
+            int fill_w = (i == 2) ? (seg_w - 2) : (seg_w - 1);
+            u8g2_DrawBox(u8g2, bar_x + i * seg_w + 1, bar_y + 1, fill_w, bar_h - 2);
+            u8g2_SetDrawColor(u8g2, 0);
+        }
+        char cell[8];
+        snprintf(cell, sizeof(cell), "%c:%u", labels[i], (unsigned)counts[i]);
+        int cw = (int)u8g2_GetStrWidth(u8g2, cell);
+        int cx = bar_x + i * seg_w + (seg_w - cw) / 2;
+        u8g2_DrawStr(u8g2, cx, bar_y + 10, cell);
+    }
+
+    // Keep dividers visible when two adjacent segments are both highlighted.
+    u8g2_SetDrawColor(u8g2, 0);
+    if (counts[0] > 0 && counts[1] > 0) {
+        u8g2_DrawVLine(u8g2, bar_x + seg_w, bar_y + 2, bar_h - 4);
+    }
+    if (counts[1] > 0 && counts[2] > 0) {
+        u8g2_DrawVLine(u8g2, bar_x + seg_w * 2, bar_y + 2, bar_h - 4);
     }
     u8g2_SetDrawColor(u8g2, 1);
 
-    // Footer hints (or sending status bar).
-    u8g2_SetFont(u8g2, u8g2_font_5x8_tf);
-    if (ui->request.sending) {
-        u8g2_DrawBox(u8g2, 0, 53, 128, 11);
-        u8g2_SetDrawColor(u8g2, 0);
-        const char *sending_txt = "Odesilam...";
-        int sx = (128 - (int)u8g2_GetStrWidth(u8g2, sending_txt)) / 2;
-        u8g2_DrawStr(u8g2, sx, 61, sending_txt);
-        u8g2_SetDrawColor(u8g2, 1);
+    // Ordered buffer box showing the queued sequence (tail-scrolled if needed).
+    const int buf_x = 4;
+    const int buf_y = 33;
+    const int buf_w = 120;
+    const int buf_h = 18;
+    u8g2_DrawRFrame(u8g2, buf_x, buf_y, buf_w, buf_h, 2);
+
+    if (ui->request.task_count == 0) {
+        u8g2_SetFont(u8g2, u8g2_font_5x8_tf);
+        const char *empty = "Vyberte ulohy";
+        int ex = (128 - (int)u8g2_GetStrWidth(u8g2, empty)) / 2;
+        u8g2_DrawStr(u8g2, ex, buf_y + 12, empty);
     } else {
-        u8g2_DrawStr(u8g2, 2, 62, "ESC:Zpet");
-        const char *ok_txt = "ENT:Koupit";
-        int ok_x = 128 - 2 - (int)u8g2_GetStrWidth(u8g2, ok_txt);
-        u8g2_DrawStr(u8g2, ok_x, 62, ok_txt);
+        u8g2_SetFont(u8g2, u8g2_font_6x10_tf);
+        char seq[UI_BUY_BUF_MAX * 2 + 4];
+        const int max_w = buf_w - 8;
+
+        // Build full space-separated sequence, then trim from the left if it overflows.
+        size_t pos = 0;
+        for (uint8_t i = 0; i < ui->request.task_count && pos + 2 < sizeof(seq); i++) {
+            if (i > 0) {
+                seq[pos++] = ' ';
+            }
+            seq[pos++] = ui->request.tasks[i];
+        }
+        seq[pos] = '\0';
+
+        if ((int)u8g2_GetStrWidth(u8g2, seq) <= max_w) {
+            int sx = (128 - (int)u8g2_GetStrWidth(u8g2, seq)) / 2;
+            u8g2_DrawStr(u8g2, sx, buf_y + 12, seq);
+        } else {
+            // Show ".." followed by as many trailing items as fit.
+            const char *tail = seq;
+            char disp[UI_BUY_BUF_MAX * 2 + 4] = "";
+            while (*tail != '\0') {
+                snprintf(disp, sizeof(disp), "..%.33s", tail);
+                if ((int)u8g2_GetStrWidth(u8g2, disp) <= max_w) {
+                    break;
+                }
+                tail++;
+                if (*tail == ' ') {
+                    tail++;
+                }
+            }
+            int sx = buf_x + 4;
+            u8g2_DrawStr(u8g2, sx, buf_y + 12, disp);
+        }
+    }
+
+    // Footer hints.
+    u8g2_SetFont(u8g2, u8g2_font_5x8_tf);
+    if (ui->request.task_count == 0) {
+        const char *add_txt = "LEFT:A UP:B RIGHT:C";
+        int ax = (128 - (int)u8g2_GetStrWidth(u8g2, add_txt)) / 2;
+        u8g2_DrawStr(u8g2, ax, 62, add_txt);
+    } else {
+        u8g2_DrawStr(u8g2, 2, 62, "ESC:Zrus");
+        const char *del_txt = "DOWN:Smaz";
+        int dx = 128 - 2 - (int)u8g2_GetStrWidth(u8g2, del_txt);
+        u8g2_DrawStr(u8g2, dx, 62, del_txt);
     }
 }
 

@@ -38,15 +38,35 @@ void cb_request_return_last(ui_state_t *ui) {
     ui_show_busy(ui, UI_BUSY_RETURN_LAST, "VRACENI", "Vracim akci...", false, req_id);
 }
 
-void cb_request_buy(ui_state_t *ui, char task) {
-    ESP_LOGI(TAG, "invoked buy request for task %c", task);
+void cb_request_buy(ui_state_t *ui) {
     if (!(ui->sys_info.connected)) {
         ui_show_error(ui, "WIFI ERROR", "Neni pripojena wifi", NULL);
         return;
     }
 
-    uint32_t req_id = api_buy(ui->sys_info.last_rfid, task);
+    if (ui->request.task_count == 0) {
+        return;
+    }
+
+    uint8_t count_a = 0;
+    uint8_t count_b = 0;
+    uint8_t count_c = 0;
+    for (uint8_t i = 0; i < ui->request.task_count; i++) {
+        if (ui->request.tasks[i] == 'A') {
+            count_a++;
+        } else if (ui->request.tasks[i] == 'B') {
+            count_b++;
+        } else if (ui->request.tasks[i] == 'C') {
+            count_c++;
+        }
+    }
+
+    ESP_LOGI(TAG, "invoked buy request: A=%u B=%u C=%u",
+             (unsigned)count_a, (unsigned)count_b, (unsigned)count_c);
+
+    uint32_t req_id = api_buy(ui->sys_info.last_rfid, count_a, count_b, count_c);
     if (req_id == 0) {
+        ui->request.task_count = 0;
         ui_show_error(ui, "API ERROR", "Fronta plna", NULL);
         return;
     }
@@ -109,7 +129,7 @@ static void handle_ui_cmd(ui_state_t *ui, ui_cmd_t cmd) {
             cb_disconnect_wifi(ui);
             break;
         case UI_CMD_BUY:
-            cb_request_buy(ui, cmd.task);
+            cb_request_buy(ui);
             break;
     }
 }
